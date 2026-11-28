@@ -2,6 +2,16 @@
 
 User-facing history for PrimeCrew Tweakinator 5000.
 
+## 1.5.6
+
+- New: the app now checks what is already in place before you apply anything. When it opens, after every Apply or Revert, and when you click the new **Re-check** button, it runs the same read-only checks as Verify for each tweak in the background (the window stays usable; each tweak shows “Checking…”). A tweak that is fully in place is unticked and tagged **Already applied**; one that is only partly in place stays ticked and is tagged **Partly applied**. Hover a tag for details. You can still tick a tweak again to re-apply it.
+- Nothing is written during the check (no registry, service, task, log file or state.json changes).
+- SoftwareDistribution cleanup and Clean temp files are actions, not settings: they get no tag and behave as before.
+- Windows 11-only values are skipped on Windows 10 and never cause “Partly applied”.
+- Checks that need Administrator rights (installed apps, firewall rules, the service key lock) report **Status unknown** if they cannot be read, instead of guessing.
+- Apply all skips tweaks that are already applied, and its confirm window says how many were skipped. Apply selected tells you when a ticked tweak is already applied and will be applied again.
+- Help describes the new behavior (Getting started and Apply, Verify and Revert).
+
 ## 1.5.5
 
 - About now says “Free software. Use at your own risk — read Help ▸ Known limits. Licensed under GPL v3 or later.” The old “Free for personal use” wording did not match the GPL, which allows any use. The README description of About matches.

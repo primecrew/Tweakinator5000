@@ -7,7 +7,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
-use crate::catalog::Cat;
+use crate::catalog::{Cat, CatState, Tally};
 
 pub mod ops {
     use super::*;
@@ -137,6 +137,38 @@ pub mod ops {
     }
     pub fn restore_kill(log: &mut Log) {
         preview(log, "Restore update kill");
+    }
+    #[derive(Clone, Debug)]
+    pub struct CatCheck {
+        pub state: CatState,
+        pub summary: String,
+        pub fails: Vec<String>,
+        pub unknowns: Vec<String>,
+    }
+
+    /// Sample result so the tags can be screenshotted on Linux (illustrative only; nothing is read).
+    pub fn check_states(_admin: bool) -> Vec<(Cat, CatCheck)> {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        let mk = |pass: usize, fails: &[&str]| {
+            let mut t = Tally::default();
+            for _ in 0..pass {
+                t.pass();
+            }
+            for f in fails {
+                t.fail(*f);
+            }
+            let total = t.pass + t.fail;
+            let summary = if t.fail == 0 { format!("All {total} checked settings are in place.") } else { format!("{} of {total} checked settings are in place.", t.pass) };
+            CatCheck { state: t.state(), summary, fails: t.fails.clone(), unknowns: vec![] }
+        };
+        vec![
+            (Cat::Updates, mk(30, &[])),
+            (Cat::Notifications, mk(4, &[])),
+            (Cat::BlockWin11, mk(0, &["WindowsUpdate\\TargetReleaseVersion", "WindowsUpdate\\DisableOSUpgrade"])),
+            (Cat::Copilot, mk(5, &["a Copilot app is still installed"])),
+            (Cat::Spotlight, mk(27, &[])),
+            (Cat::GodMode, mk(0, &["God Mode folder is not on the Desktop"])),
+        ]
     }
     pub fn apply(log: &mut Log, _cats: &[Cat], _o: Opts) {
         preview(log, "Apply");

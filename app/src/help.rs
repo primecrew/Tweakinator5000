@@ -294,7 +294,7 @@ This app contains no network code and sends no telemetry.
 A typical first use:
 
 1. Leave Beginner mode on (Expert mode is off by default, under Options in the menu).
-2. Tick only the tweaks you actually want. SoftwareDistribution cleanup is off by default — leave it off unless you know you need it.
+2. When the app opens it looks (read-only) at which tweaks are already in place and unticks them, with an “Already applied” tag. Tick only the tweaks you actually want. SoftwareDistribution cleanup is off by default — leave it off unless you know you need it.
 3. Leave “Create System Restore point before Apply” ticked.
 4. Click Apply selected…, read the list, and confirm. If you chose the Windows Update kill, you must also tick that you understand security patches will be blocked.
 5. Before anything is written, Apply shows a pre-flight check of this PC (administrator, UAC, antivirus, a pending reboot, and whether this is Windows 10). It only reports; it never changes those settings.
@@ -321,12 +321,21 @@ Expert mode does not weaken safety. The files check that gates the OneDrive wiza
 const ACTIONS: &str = "\
 Apply, Verify and Revert are the three main actions. They only touch the tweaks you have ticked, except for “Apply all” / “Revert all”.
 
+Already applied check (read-only)
+• When the app opens, after every Apply or Revert, and whenever you click Re-check, the app runs the same read-only checks as Verify for each tweak, in the background. The window stays usable and each tweak shows “Checking…” until it is done. Nothing is ever written during this check.
+• A tweak that is fully in place is unticked and tagged “Already applied”. A tweak that is only partly in place stays ticked and is tagged “Partly applied”, so Apply can finish the job. Hover a tag to see what is in place and what is missing.
+• You are still in charge. Tick an “Already applied” tweak again to apply it again, or to revert it (Revert selected only acts on ticked tweaks; Revert all still covers everything). A box you tick or untick yourself is left alone by the check until the next Apply or Revert, or until you click Re-check.
+• Apply all skips tweaks that are already applied and says how many in the confirmation window. Apply selected does what is ticked.
+• SoftwareDistribution cleanup and Clean temp files are actions, not settings, so they get no tag and behave as before. Windows 11-only values are not checked on Windows 10, so they never make a tweak “Partly applied”.
+• Some checks need Administrator rights (installed apps, firewall rules). If a check cannot be read, the tweak is tagged “Status unknown” instead of guessing, and is left as it was. Starting the app as Administrator gives the full check.
+• After a restart, Windows Update or a Store update may have put settings back. Click Re-check (or Verify) to see what came back.
+
 Apply
 • Shows a confirmation window with a read-only pre-flight check of this PC, then a list of every change that will be made (registry values, plus extra steps such as services or tasks).
 • When Apply finishes, Beginner mode shows a summary: changes made, already done, and real problems, plus what to do next (reboot, then Verify). If there were no real problems, it says “Everything worked.”
 • By default a System Restore point is created first. If that box is ticked and the restore point cannot be created, Apply stops and nothing else is written.
 • The Windows Update kill also requires an “I understand” tick, because it blocks security and ESU patches.
-• Apply all lists every tweak (except the OneDrive wizard, which is never part of Apply all) and needs a second confirmation tick.
+• Apply all lists every tweak that is not already applied (the OneDrive wizard is never part of Apply all) and needs a second confirmation tick.
 • Every change is logged as old → new, and originals are recorded once in state.json so Revert can put them back.
 
 Verify

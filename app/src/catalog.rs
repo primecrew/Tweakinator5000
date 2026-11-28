@@ -37,6 +37,19 @@ impl Cat {
             Cat::OneDrive => "OneDrive",
         }
     }
+    /// Short plain name for messages (the full title is used on the checkbox).
+    pub fn short(self) -> &'static str {
+        match self {
+            Cat::Cleanup => "SoftwareDistribution cleanup",
+            Cat::Updates => "Windows Update kill",
+            Cat::Notifications => "Update notifications",
+            Cat::BlockWin11 => "Block Windows 11 upgrade",
+            Cat::Copilot => "Remove Copilot",
+            Cat::Spotlight => "Spotlight, news and widgets",
+            Cat::GodMode => "God Mode folder",
+            Cat::OneDrive => "OneDrive removal",
+        }
+    }
     pub fn title(self) -> &'static str {
         match self {
             Cat::Cleanup => "SoftwareDistribution cleanup (Download, PostRebootEventCache.V2, ReportingEvents.log)",
@@ -47,6 +60,72 @@ impl Cat {
             Cat::Spotlight => "Remove Spotlight, lock-screen tips, news feed, widgets",
             Cat::GodMode => "Create God Mode folder on Desktop",
             Cat::OneDrive => "OneDrive removal (wizard only)",
+        }
+    }
+}
+
+impl Cat {
+    /// True for tweaks that are a *state* (settings in place) which the launch check can read.
+    /// The SoftwareDistribution cleanup is an action, and the OneDrive wizard has its own status, so neither gets a tag.
+    pub fn has_state(self) -> bool {
+        !matches!(self, Cat::Cleanup | Cat::OneDrive)
+    }
+}
+
+/// Result of the read-only "already in place?" check for one tweak.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CatState {
+    /// Every checked setting is in place.
+    Applied,
+    /// Some settings are in place and some are not.
+    Partial,
+    /// Nothing that could be checked is in place.
+    NotApplied,
+    /// Nothing failed, but something could not be read (for example without Administrator rights).
+    Unknown,
+}
+
+/// Counts of individual read-only checks for one tweak.
+#[derive(Clone, Debug, Default)]
+pub struct Tally {
+    /// Checks that a setting the app writes is in place (these show the tweak was applied).
+    pub pass: usize,
+    /// Checks that are true on an untouched PC too ("service not installed", "no Copilot process"): they count
+    /// toward Already applied, but alone they never make a tweak look Partly applied.
+    pub weak: usize,
+    pub fail: usize,
+    pub unknown: usize,
+    /// Short plain descriptions of what is not in place / could not be read (for the tooltip).
+    pub fails: Vec<String>,
+    pub unknowns: Vec<String>,
+}
+
+impl Tally {
+    pub fn pass(&mut self) {
+        self.pass += 1;
+    }
+    pub fn weak(&mut self) {
+        self.weak += 1;
+    }
+    pub fn fail(&mut self, what: impl Into<String>) {
+        self.fail += 1;
+        self.fails.push(what.into());
+    }
+    pub fn unknown(&mut self, what: impl Into<String>) {
+        self.unknown += 1;
+        self.unknowns.push(what.into());
+    }
+    /// A tweak is "Applied" only when every check passed and nothing was unreadable: an unreadable item is never
+    /// assumed to be in place, and never assumed to be missing either.
+    pub fn state(&self) -> CatState {
+        if self.fail == 0 && self.unknown == 0 {
+            if self.pass + self.weak > 0 { CatState::Applied } else { CatState::Unknown }
+        } else if self.fail == 0 {
+            CatState::Unknown
+        } else if self.pass > 0 {
+            CatState::Partial
+        } else {
+            CatState::NotApplied
         }
     }
 }
@@ -266,3 +345,64 @@ pub const DEPROV_ROOT: &str = r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\
 pub const GODMODE_NAME: &str = "God Mode.{ED7BA470-8E54-465E-825C-99712043E01C}";
 
 pub const SECURITY_NOTE: &str = "Windows 10 is past end of support (Oct 14, 2025); blocking Windows Update also blocks security and consumer-ESU patches (ESU runs to Oct 12, 2027), Microsoft Store app installs/updates, and Defender definitions via Windows Update, leaving this PC exposed to unpatched vulnerabilities.";
+
+#[cfg(test)]
+mod state_tests {
+    use super::*;
+
+    fn t(pass: usize, fail: usize, unknown: usize) -> Tally {
+        let mut x = Tally::default();
+        for _ in 0..pass { x.pass(); }
+        for i in 0..fail { x.fail(format!("f{i}")); }
+        for i in 0..unknown { x.unknown(format!("u{i}")); }
+        x
+    }
+
+    #[test]
+    fn all_pass_is_applied() {
+        assert_eq!(t(5, 0, 0).state(), CatState::Applied);
+    }
+
+    #[test]
+    fn mixed_is_partial() {
+        assert_eq!(t(4, 1, 0).state(), CatState::Partial);
+        assert_eq!(t(4, 1, 2).state(), CatState::Partial);
+    }
+
+    #[test]
+    fn nothing_passing_is_not_applied() {
+        assert_eq!(t(0, 3, 0).state(), CatState::NotApplied);
+        assert_eq!(t(0, 3, 1).state(), CatState::NotApplied);
+    }
+
+    #[test]
+    fn unreadable_is_unknown_never_applied_or_missing() {
+        assert_eq!(t(4, 0, 1).state(), CatState::Unknown);
+        assert_eq!(t(0, 0, 2).state(), CatState::Unknown);
+        assert_eq!(t(0, 0, 0).state(), CatState::Unknown);
+    }
+
+    #[test]
+    fn untouched_pc_with_only_trivially_true_checks_is_not_partly_applied() {
+        let mut x = t(0, 3, 0);
+        x.weak();
+        x.weak();
+        assert_eq!(x.state(), CatState::NotApplied);
+        let mut y = t(1, 2, 0);
+        y.weak();
+        assert_eq!(y.state(), CatState::Partial);
+        let mut z = Tally::default();
+        z.weak();
+        z.pass();
+        assert_eq!(z.state(), CatState::Applied);
+    }
+
+    #[test]
+    fn actions_have_no_state() {
+        assert!(!Cat::Cleanup.has_state());
+        assert!(!Cat::OneDrive.has_state());
+        for c in [Cat::Updates, Cat::Notifications, Cat::BlockWin11, Cat::Copilot, Cat::Spotlight, Cat::GodMode] {
+            assert!(c.has_state());
+        }
+    }
+}

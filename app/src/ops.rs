@@ -1216,6 +1216,177 @@ pub fn verify(log: &mut Log) {
     log.done(format!("Verify: PASS {p} FAIL {f} WARN {w}"));
 }
 
+// ---------------- already-applied check (read-only) ----------------
+/// What one catalog registry value tells the launch check. `None` = not a check (skipped, exactly like Verify).
+pub(crate) fn reg_check(it: &RegItem, cur: &Cur, build: u32, hard: bool) -> Option<bool> {
+    if it.min_build > 0 && build < it.min_build {
+        return None; // Windows 11-only value on Windows 10: never counts against the tweak
+    }
+    if it.covered_by.is_some() {
+        return None; // Windows may lock this value; the matching policy is checked as its own item
+    }
+    if it.level == Level::Hard && !hard {
+        return None; // 'policy only' mode: the hard layer is not expected
+    }
+    if !it.cat.has_state() {
+        return None;
+    }
+    Some(matches(cur, it.val))
+}
+
+/// Result of the read-only check for one tweak (shown as a tag on its card).
+#[derive(Clone, Debug)]
+pub struct CatCheck {
+    pub state: CatState,
+    /// Short plain summary, e.g. "41 of 44 settings in place".
+    pub summary: String,
+    pub fails: Vec<String>,
+    pub unknowns: Vec<String>,
+}
+
+impl CatCheck {
+    pub fn from_tally(t: &Tally) -> Self {
+        let total = t.pass + t.weak + t.fail + t.unknown;
+        let summary = match t.state() {
+            CatState::Applied => format!("All {total} checked settings are in place."),
+            _ => {
+                let mut s = format!("{} of {total} checked settings are in place", t.pass + t.weak);
+                if t.unknown > 0 {
+                    s.push_str(&format!(", {} could not be read", t.unknown));
+                }
+                s.push('.');
+                s
+            }
+        };
+        CatCheck { state: t.state(), summary, fails: t.fails.clone(), unknowns: t.unknowns.clone() }
+    }
+}
+
+fn short_reg(it: &RegItem) -> String {
+    let leaf = it.path.rsplit('\\').next().unwrap_or(it.path);
+    format!("{leaf}\\{}", it.name)
+}
+
+/// The same read-only checks as Verify, tallied per tweak, without writing anything: no log file, no state.json,
+/// no registry or service changes. Everything that needs Administrator rights is reported as unknown (not as
+/// missing) when the app is not elevated or the query fails. Cleanup and OneDrive are not checked.
+pub fn check_states(admin: bool) -> Vec<(Cat, CatCheck)> {
+    let build = sys::os_build();
+    let mode = mode_policy_only();
+    let hard = mode != Some(true);
+    let temp = temp_allow_state();
+    let mut tallies: Vec<(Cat, Tally)> = Cat::ALL.iter().copied().filter(|c| c.has_state()).map(|c| (c, Tally::default())).collect();
+    fn t(v: &mut [(Cat, Tally)], c: Cat) -> &mut Tally {
+        &mut v.iter_mut().find(|(k, _)| *k == c).expect("stateful category").1
+    }
+    const NEEDS_ADMIN: &str = "needs Administrator rights to read";
+
+    if temp.is_some() {
+        t(&mut tallies, Cat::Updates).fail("updates are temporarily allowed (use Restore update kill)");
+    }
+    for it in REG {
+        let cur = sys::reg_get(it.path, it.name);
+        match reg_check(it, &cur, build, hard) {
+            Some(true) => t(&mut tallies, it.cat).pass(),
+            Some(false) => t(&mut tallies, it.cat).fail(short_reg(it)),
+            None => {}
+        }
+    }
+    {
+        let u = t(&mut tallies, Cat::Updates);
+        for (s, _, _) in SERVICES {
+            match svc_start(s) {
+                None if *s == "uhssvc" => u.weak(),
+                None => {}
+                Some(4) => u.pass(),
+                Some(_) if !hard => {}
+                Some(_) => u.fail(format!("service {s} is not disabled")),
+            }
+        }
+        if hard {
+            for name in LOCK_SERVICES {
+                match sys::key_sddl(&svc_key(name)) {
+                    Ok(sd) if sd.starts_with("O:BA") && sd.contains(LOCK_DENY_ACE) => u.pass(),
+                    Ok(_) => u.fail(format!("{name} service key is not locked")),
+                    Err(_) if svc_start(name).is_none() => {}
+                    Err(_) => u.unknown(format!("{name} service key lock {NEEDS_ADMIN}")),
+                }
+            }
+            let active: Vec<&&str> = FW_SERVICES.iter().filter(|s| svc_start(s).is_some()).collect();
+            if !active.is_empty() {
+                if !admin {
+                    u.unknown(format!("firewall rules {NEEDS_ADMIN}"));
+                } else {
+                    let (ok, out) = sys::ps(&format!(
+                        "Get-NetFirewallRule -PolicyStore PersistentStore -ErrorAction SilentlyContinue | Where-Object {{ $_.Name -like '{FW_PREFIX}*' }} | ForEach-Object {{ \"$($_.Name)|$($_.Enabled)|$($_.Direction)|$($_.Action)\" }}"
+                    ));
+                    if !ok {
+                        u.unknown("firewall rules could not be read");
+                    } else {
+                        for s in active {
+                            let n = format!("{FW_PREFIX}{s}");
+                            let row = out.lines().map(str::trim).find(|l| l.split('|').next() == Some(n.as_str()));
+                            match row {
+                                Some(r) if r.ends_with("|True|Outbound|Block") => u.pass(),
+                                _ => u.fail(format!("firewall rule {n}")),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let (ok, nl) = sys::ps("(New-Object -ComObject Microsoft.Update.AutoUpdate).Settings.NotificationLevel");
+        if ok {
+            if nl.trim() == "1" { u.pass() } else { u.fail("update agent is not set to 'disabled'") }
+        } // an unreadable agent is only a WARN in Verify, so it does not change the result here either
+    }
+    {
+        let c = t(&mut tallies, Cat::Copilot);
+        if !admin {
+            c.unknown(format!("installed apps {NEEDS_ADMIN}"));
+        } else {
+            let (ok, out) = sys::ps("Get-AppxPackage -AllUsers -Name '*Copilot*' | ForEach-Object { $_.PackageFullName }");
+            if !ok {
+                c.unknown("installed Copilot apps could not be read");
+            } else if out.lines().any(|l| !l.trim().is_empty()) {
+                c.fail("a Copilot app is still installed");
+            } else {
+                c.weak();
+            }
+            let (ok, out) = sys::ps("Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -like '*Copilot*' } | ForEach-Object { $_.PackageName }");
+            if !ok {
+                c.unknown("provisioned Copilot package could not be read");
+            } else if out.trim().is_empty() {
+                c.weak();
+            } else {
+                c.fail("a provisioned Copilot package is still present");
+            }
+        }
+        // PKG_M365 (OfficeHub) is only a WARN in Verify (kept on purpose with 'keep Microsoft 365'), so it is not counted.
+        if sys::key_exists(&format!(r"{DEPROV_ROOT}\{}", PKG_COPILOT.1)) {
+            c.pass();
+        } else {
+            c.fail("Copilot is not marked as removed (Deprovisioned key)");
+        }
+        let (ok, out) = sys::run("tasklist.exe", &["/FO", "CSV", "/NH"]);
+        if ok {
+            let low = out.to_ascii_lowercase();
+            if COPILOT_PROCS.iter().any(|p| low.contains(&format!("\"{}\"", p.to_ascii_lowercase()))) {
+                c.fail("a Copilot process is running");
+            } else {
+                c.weak();
+            }
+        } else {
+            c.unknown("running processes could not be read");
+        }
+    }
+    {
+        let g = t(&mut tallies, Cat::GodMode);
+        if godmode_path().exists() { g.pass() } else { g.fail("God Mode folder is not on the Desktop") }
+    }
+    tallies.into_iter().map(|(c, tl)| (c, CatCheck::from_tally(&tl))).collect()
+}
+
 // ---------------- revert ----------------
 pub(crate) fn num(v: &Value) -> Option<u32> {
     v.as_u64().map(|x| x as u32).or_else(|| v.as_str().and_then(|s| s.parse().ok()))
@@ -1337,4 +1508,82 @@ pub fn revert(log: &mut Log, cats: &[Cat]) {
     }
     log.w(Lvl::Info, "Revert finished. Reboot. Revert cannot recreate an unknown earlier state perfectly.");
     log.done("Revert finished");
+}
+
+#[cfg(test)]
+mod check_tests {
+    use super::*;
+
+    fn item(cat: Cat, level: Level, min_build: u32) -> RegItem {
+        RegItem { cat, path: r"HKLM:\SOFTWARE\Test", name: "V", val: Val::D(1), level, min_build, covered_by: None }
+    }
+
+    #[test]
+    fn matching_value_passes_and_other_values_fail() {
+        let it = item(Cat::Spotlight, Level::Core, 0);
+        assert_eq!(reg_check(&it, &Cur::D(1), 19045, true), Some(true));
+        assert_eq!(reg_check(&it, &Cur::D(0), 19045, true), Some(false));
+        assert_eq!(reg_check(&it, &Cur::Absent, 19045, true), Some(false));
+        assert_eq!(reg_check(&it, &Cur::S("1".into()), 19045, true), Some(false));
+    }
+
+    #[test]
+    fn windows_11_only_values_are_not_checked_on_windows_10() {
+        let it = item(Cat::Spotlight, Level::BestEffort, WIN11_BUILD);
+        // Absent on Windows 10 must NOT count against the tweak (so it cannot cause "Partly applied").
+        assert_eq!(reg_check(&it, &Cur::Absent, 19045, true), None);
+        assert_eq!(reg_check(&it, &Cur::Absent, 22631, true), Some(false));
+        assert_eq!(reg_check(&it, &Cur::D(1), 22631, true), Some(true));
+    }
+
+    #[test]
+    fn hard_layer_is_skipped_in_policy_only_mode() {
+        let it = item(Cat::Updates, Level::Hard, 0);
+        assert_eq!(reg_check(&it, &Cur::Absent, 19045, false), None);
+        assert_eq!(reg_check(&it, &Cur::Absent, 19045, true), Some(false));
+    }
+
+    #[test]
+    fn covered_values_and_actions_are_not_checked() {
+        let mut it = item(Cat::Spotlight, Level::BestEffort, 0);
+        it.covered_by = Some((r"HKLM:\SOFTWARE\Test", "P"));
+        assert_eq!(reg_check(&it, &Cur::Absent, 19045, true), None);
+        let od = item(Cat::OneDrive, Level::Core, 0);
+        assert_eq!(reg_check(&od, &Cur::Absent, 19045, true), None);
+    }
+
+    #[test]
+    fn win11_only_catalog_values_never_fail_on_windows_10() {
+        // A PC where every Windows 10 value is in place must come out Applied even though Win11-only values are absent.
+        let mut t = Tally::default();
+        for it in REG.iter().filter(|i| i.cat == Cat::Spotlight) {
+            let cur = if it.min_build > 0 { Cur::Absent } else { match it.val { Val::D(v) => Cur::D(v), Val::S(s) => Cur::S(s.into()) } };
+            match reg_check(it, &cur, 19045, true) {
+                Some(true) => t.pass(),
+                Some(false) => t.fail("x"),
+                None => {}
+            }
+        }
+        assert!(REG.iter().any(|i| i.cat == Cat::Spotlight && i.min_build > 0));
+        assert_eq!(t.state(), CatState::Applied);
+    }
+
+    #[test]
+    fn check_is_read_only_and_covers_only_stateful_tweaks() {
+        let state = state_path();
+        let log_dir = root_dir().join("Logs");
+        let before = (state.exists(), std::fs::read_dir(&log_dir).map(|d| d.count()).unwrap_or(0));
+        let res = check_states(false);
+        let after = (state.exists(), std::fs::read_dir(&log_dir).map(|d| d.count()).unwrap_or(0));
+        assert_eq!(before, after, "the check must not create state.json or log files");
+        let cats: Vec<Cat> = res.iter().map(|(c, _)| *c).collect();
+        assert!(!cats.contains(&Cat::Cleanup) && !cats.contains(&Cat::OneDrive));
+        for c in [Cat::Updates, Cat::Notifications, Cat::BlockWin11, Cat::Copilot, Cat::Spotlight, Cat::GodMode] {
+            assert!(cats.contains(&c), "{c:?} missing");
+        }
+        // Not elevated: Copilot's app list cannot be read, so it can never claim Applied.
+        let copilot = res.iter().find(|(c, _)| *c == Cat::Copilot).unwrap();
+        assert_ne!(copilot.1.state, CatState::Applied);
+        assert!(!copilot.1.unknowns.is_empty());
+    }
 }

@@ -80,9 +80,11 @@ mod gui {
     use crate::theme::{self, Look, Prefs};
     use crate::{psgen, sys};
     use eframe::egui::{self, RichText};
+    use std::collections::HashMap;
     use std::sync::atomic::AtomicBool;
     use std::sync::mpsc::{channel, Receiver};
     use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
 
     mod wizard {
         include!("wizard.rs");
@@ -102,7 +104,8 @@ mod gui {
     pub const ICON_RGBA: &[u8] = include_bytes!("../assets/icon_128.rgba");
 
     enum Pending {
-        Apply { cats: Vec<Cat>, all: bool },
+        /// `skipped` = tweaks left out of Apply all because the launch check found them already applied.
+        Apply { cats: Vec<Cat>, all: bool, skipped: Vec<Cat> },
         Revert { cats: Vec<Cat> },
         TempAllow,
         Od(OdAct),
@@ -123,6 +126,7 @@ mod gui {
         Tip,
         About,
         Preflight,
+        ApplyAll,
         Summary,
         TempScan,
         TempConfirm,
@@ -179,6 +183,17 @@ mod gui {
         tc_pending: Option<tempclean::PendingInfo>,
         tc_ack: bool,
         tc_scheduled: bool,
+        /// Read-only "already applied?" check (runs in the background).
+        check_rx: Option<Receiver<Vec<(Cat, ops::CatCheck)>>>,
+        check_started: Option<Instant>,
+        check_launched: bool,
+        recheck: bool,
+        states: HashMap<Cat, ops::CatCheck>,
+        /// The user ticked/unticked this box by hand, so the check leaves it alone.
+        touched: [bool; 7],
+        /// The check unticked this box (so it can tick it again if the tweak is later reverted).
+        auto_off: [bool; 7],
+        job: &'static str,
     }
 
     const SHORT_NOTE: &str = "Blocking Windows Update also blocks security / ESU patches";
@@ -242,6 +257,14 @@ mod gui {
                 tc_pending: tempclean::pending_status(),
                 tc_ack: false,
                 tc_scheduled: false,
+                check_rx: None,
+                check_started: None,
+                check_launched: false,
+                recheck: false,
+                states: HashMap::new(),
+                touched: [false; 7],
+                auto_off: [false; 7],
+                job: "",
             };
             a.sel[0] = false; // cleanup is opt-in
             a.push(Lvl::Info, format!("OS: {}", a.os));
@@ -272,6 +295,146 @@ mod gui {
 
         fn busy(&self) -> bool {
             self.rx.is_some()
+        }
+
+        fn checking(&self) -> bool {
+            self.check_rx.is_some()
+        }
+
+        /// Start the read-only check in a background thread. It never writes anything and never blocks the UI.
+        fn start_check(&mut self, ctx: &egui::Context) {
+            if self.checking() || self.busy() {
+                self.recheck = true;
+                return;
+            }
+            self.recheck = false;
+            let (tx, rx) = channel();
+            self.check_rx = Some(rx);
+            self.check_started = Some(Instant::now());
+            let admin = self.admin;
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(ops::check_states(admin));
+                ctx.request_repaint();
+            });
+        }
+
+        fn poll_check(&mut self) {
+            let Some(rx) = &self.check_rx else { return };
+            let mut got = None;
+            match rx.try_recv() {
+                Ok(v) => got = Some(v),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => got = Some(vec![]),
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    // Safety net: never leave Apply disabled if a query hangs.
+                    if self.check_started.is_some_and(|t| t.elapsed() > Duration::from_secs(120)) {
+                        got = Some(
+                            Cat::ALL
+                                .iter()
+                                .filter(|c| c.has_state())
+                                .map(|c| (*c, ops::CatCheck { state: CatState::Unknown, summary: "The check took too long and was skipped.".into(), fails: vec![], unknowns: vec![] }))
+                                .collect(),
+                        );
+                    }
+                }
+            }
+            if let Some(v) = got {
+                self.check_rx = None;
+                self.check_started = None;
+                self.apply_states(v);
+            }
+        }
+
+        /// Store the result, untick what is fully applied (unless the user touched the box), and log one line.
+        fn apply_states(&mut self, v: Vec<(Cat, ops::CatCheck)>) {
+            self.states = v.into_iter().collect();
+            let mut applied = vec![];
+            let mut partial = vec![];
+            let mut unknown = vec![];
+            for (i, c) in Cat::ALL.iter().enumerate() {
+                let Some(st) = self.states.get(c) else { continue };
+                match st.state {
+                    CatState::Applied => {
+                        applied.push(c.short());
+                        if !self.touched[i] {
+                            self.sel[i] = false;
+                            self.auto_off[i] = true;
+                        }
+                    }
+                    other => {
+                        if other == CatState::Partial {
+                            partial.push(c.short());
+                        } else if other == CatState::Unknown {
+                            unknown.push(c.short());
+                        }
+                        if self.auto_off[i] && !self.touched[i] {
+                            self.sel[i] = true;
+                        }
+                        self.auto_off[i] = false;
+                    }
+                }
+            }
+            let mut line = String::from("Checked what is already in place (read-only, nothing was changed). ");
+            line.push_str(&if applied.is_empty() { "Already applied: none".to_string() } else { format!("Already applied (unticked): {}", applied.join(", ")) });
+            if !partial.is_empty() {
+                line.push_str(&format!(". Partly applied: {}", partial.join(", ")));
+            }
+            if !unknown.is_empty() {
+                line.push_str(&format!(". Could not be fully checked: {}", unknown.join(", ")));
+            }
+            line.push('.');
+            self.push(Lvl::Info, line);
+        }
+
+        /// (to apply, already applied). Cleanup and OneDrive have no state, so they are never skipped.
+        fn split_applied(&self, cats: Vec<Cat>) -> (Vec<Cat>, Vec<Cat>) {
+            cats.into_iter().fold((vec![], vec![]), |(mut go, mut skip), c| {
+                if self.state_of(c) == Some(CatState::Applied) { skip.push(c) } else { go.push(c) }
+                (go, skip)
+            })
+        }
+
+        fn state_of(&self, c: Cat) -> Option<CatState> {
+            self.states.get(&c).map(|s| s.state)
+        }
+
+        fn tag_visible(&self, c: Cat) -> bool {
+            c.has_state() && (self.checking() || self.states.get(&c).is_some_and(|s| s.state != CatState::NotApplied))
+        }
+
+        /// The small tag under a tweak's checkbox. Cleanup and OneDrive never get one.
+        fn state_tag(&self, ui: &mut egui::Ui, c: Cat) {
+            if !c.has_state() {
+                return;
+            }
+            let k = theme::t();
+            if self.checking() {
+                ui.spinner();
+                ui.label(RichText::new("Checking…").small().color(k.muted));
+                return;
+            }
+            let Some(st) = self.states.get(&c) else { return };
+            let missing = |max: usize| {
+                let mut m = st.fails.iter().take(max).cloned().collect::<Vec<_>>().join("; ");
+                if st.fails.len() > max {
+                    m.push_str(&format!("; and {} more", st.fails.len() - max));
+                }
+                m
+            };
+            match st.state {
+                CatState::Applied => {
+                    theme::pill(ui, "Already applied", k.pill_ok, &format!("{} Unticked for you. Tick it to apply it again anyway, or to revert it.", st.summary));
+                }
+                CatState::Partial => {
+                    theme::pill(ui, "Partly applied", k.pill_warn, &format!("{} Not in place: {}. Left ticked so Apply can finish the job.", st.summary, missing(8)));
+                }
+                CatState::Unknown => {
+                    let why = st.unknowns.iter().take(6).cloned().collect::<Vec<_>>().join("; ");
+                    let more = if self.admin { "" } else { " Run the app as Administrator for a full check." };
+                    ui.label(RichText::new("Status unknown").small().color(k.muted)).on_hover_text(format!("{} Could not be read: {}.{more}", st.summary, why));
+                }
+                CatState::NotApplied => {}
+            }
         }
 
         fn selected(&self) -> Vec<Cat> {
@@ -407,6 +570,10 @@ mod gui {
         }
 
         fn tick_shot(&mut self, ctx: &egui::Context) {
+            if self.shot.is_some() && self.checking() {
+                ctx.request_repaint(); // screenshots wait for the read-only check to finish so the tags are visible
+                return;
+            }
             let Some(shot) = self.shot.as_mut() else { return };
             if shot.phase == ShotPhase::Done {
                 return;
@@ -446,7 +613,19 @@ mod gui {
                         self.preflight = sys::preflight();
                         self.mismatch = self.preflight.mismatch.clone();
                         self.admin = self.preflight.elevated;
-                        self.confirm = Some(Pending::Apply { cats: Cat::ALL.iter().copied().filter(|c| *c != Cat::Cleanup).collect(), all: false });
+                        self.confirm = Some(Pending::Apply { cats: Cat::ALL.iter().copied().filter(|c| *c != Cat::Cleanup).collect(), all: false, skipped: vec![] });
+                    }
+                }
+                ShotPhase::ApplyAll => {
+                    self.help_open = false;
+                    self.about_open = false;
+                    self.shot_tip = false;
+                    self.summary = None;
+                    if !matches!(self.confirm, Some(Pending::Apply { all: true, .. })) {
+                        let applied = |c: &Cat| self.states.get(c).map(|s| s.state) == Some(CatState::Applied);
+                        let skipped: Vec<Cat> = Cat::ALL.iter().copied().filter(|c| applied(c)).collect();
+                        let cats: Vec<Cat> = Cat::ALL.iter().copied().filter(|c| !applied(c)).collect();
+                        self.confirm = Some(Pending::Apply { cats, all: true, skipped });
                     }
                 }
                 ShotPhase::Summary => {
@@ -504,6 +683,7 @@ mod gui {
                     ShotPhase::Tip => "03-help-tip.png",
                     ShotPhase::About => "04-about-popup.png",
                     ShotPhase::Preflight => "05-preflight-apply.png",
+                    ShotPhase::ApplyAll => "15-apply-all-skipped.png",
                     ShotPhase::Summary => "06-apply-summary.png",
                     ShotPhase::TempScan => "07-clean-temp-scan.png",
                     ShotPhase::TempConfirm => "08-clean-temp-confirm.png",
@@ -521,7 +701,8 @@ mod gui {
                     ShotPhase::Help => ShotPhase::Tip,
                     ShotPhase::Tip => ShotPhase::About,
                     ShotPhase::About => ShotPhase::Preflight,
-                    ShotPhase::Preflight => ShotPhase::Summary,
+                    ShotPhase::Preflight => ShotPhase::ApplyAll,
+                    ShotPhase::ApplyAll => ShotPhase::Summary,
                     ShotPhase::Summary => ShotPhase::TempScan,
                     ShotPhase::TempScan => ShotPhase::TempConfirm,
                     ShotPhase::TempConfirm => ShotPhase::TempDone,
@@ -538,7 +719,7 @@ mod gui {
             shot.frames = shot.frames.saturating_add(1);
             let need = match shot.phase {
                 ShotPhase::TempScan => 40,
-                ShotPhase::Preflight | ShotPhase::Summary | ShotPhase::TempConfirm | ShotPhase::TempDone => 18,
+                ShotPhase::Preflight | ShotPhase::ApplyAll | ShotPhase::Summary | ShotPhase::TempConfirm | ShotPhase::TempDone => 18,
                 _ => 10,
             };
             if !shot.waiting && shot.frames >= need {
@@ -555,6 +736,7 @@ mod gui {
         {
             let (tx, rx) = channel();
             self.rx = Some(rx);
+            self.job = name;
             self.status = format!("{name}: running...");
             self.push(Lvl::Info, format!("===== {name} ====="));
             let ctx = ctx.clone();
@@ -583,6 +765,12 @@ mod gui {
             if let Some(s) = finished {
                 self.status = s;
                 self.rx = None;
+                if self.job != "Verify" {
+                    // Apply / Revert / Temporary allow / Restore changed settings: look again, and let the check
+                    // untick whatever is now fully in place.
+                    self.touched = [false; 7];
+                    self.recheck = true;
+                }
                 self.temp = ops::temp_allow_state();
                 self.tc_pending = tempclean::pending_status();
             }
@@ -782,9 +970,9 @@ mod gui {
 
         fn confirm_window(&mut self, ctx: &egui::Context) {
             let Some(p) = &self.confirm else { return };
-            let (title, cats, all, is_apply) = match p {
-                Pending::Apply { cats, all } => ("Confirm apply", cats.clone(), *all, true),
-                Pending::Revert { cats } => ("Confirm revert", cats.clone(), false, false),
+            let (title, cats, all, is_apply, skipped) = match p {
+                Pending::Apply { cats, all, skipped } => ("Confirm apply", cats.clone(), *all, true, skipped.clone()),
+                Pending::Revert { cats } => ("Confirm revert", cats.clone(), false, false, vec![]),
                 Pending::TempAllow => {
                     self.temp_confirm_window(ctx);
                     return;
@@ -811,6 +999,18 @@ mod gui {
                 .show(ctx, |ui| {
                     let mut ok = true;
                     egui::ScrollArea::vertical().max_height(520.0).show(ui, |ui| {
+                    if is_apply && !skipped.is_empty() {
+                        let names = skipped.iter().map(|c| c.short()).collect::<Vec<_>>().join(", ");
+                        ui.add(egui::Label::new(RichText::new(format!("✔ {} already applied, skipped: {names}. To apply one again anyway, tick it and use Apply selected.", skipped.len())).color(k.info)).wrap());
+                    } else if is_apply && !all {
+                        let again: Vec<&str> = cats.iter().filter(|c| self.state_of(**c) == Some(CatState::Applied)).map(|c| c.short()).collect();
+                        if !again.is_empty() {
+                            ui.add(egui::Label::new(RichText::new(format!("↻ {} already applied, but you ticked {}, so {} will be applied again: {}.", again.len(), if again.len() == 1 { "it" } else { "them" }, if again.len() == 1 { "it" } else { "they" }, again.join(", "))).color(k.info)).wrap());
+                        }
+                    }
+                    if is_apply && (!skipped.is_empty() || !all) {
+                        ui.add_space(4.0);
+                    }
                     if is_apply {
                         ui.label(RichText::new("Pre-flight check (read-only — nothing here is changed)").strong());
                         help::link(ui, help::ID_PREFLIGHT);
@@ -970,10 +1170,10 @@ mod gui {
                 .frame(egui::Frame::new().fill(k.bar_fill).inner_margin(egui::Margin::symmetric(14, 5)))
                 .show(ctx, |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        if self.busy() {
+                        if self.busy() || self.checking() {
                             ui.spinner();
                         }
-                        ui.label(&self.status);
+                        ui.label(if self.checking() && !self.busy() { "Checking what is already applied (read-only)…" } else { self.status.as_str() });
                         ui.label(RichText::new(format!("·  offline · no telemetry · {APP_TITLE} · logs in C:\\ProgramData\\Win10Tweaks\\Logs")).color(k.muted));
                     });
                 });
@@ -1051,6 +1251,16 @@ mod gui {
             theme::begin_frame(ctx, &self.prefs);
             self.shortcuts(ctx);
             self.poll();
+            self.poll_check();
+            if !self.check_launched {
+                self.check_launched = true;
+                self.start_check(ctx);
+            } else if self.recheck && !self.busy() && !self.checking() {
+                self.start_check(ctx);
+            }
+            if self.checking() {
+                ctx.request_repaint_after(Duration::from_millis(200));
+            }
             if self.busy() || self.od_after.is_some() {
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
             }
@@ -1083,18 +1293,36 @@ mod gui {
                     theme::card(ui, "Tweaks", |ui| {
                         for (i, c) in Cat::ALL.iter().enumerate() {
                             ui.horizontal_wrapped(|ui| {
-                                ui.add_enabled(!busy, egui::Checkbox::new(&mut self.sel[i], c.title()));
+                                if ui.add_enabled(!busy, egui::Checkbox::new(&mut self.sel[i], c.title())).changed() {
+                                    self.touched[i] = true;
+                                    self.auto_off[i] = false;
+                                }
                                 help::mark(ui, help::tip_for(*c), help::id_for(*c), expert);
                                 help::link(ui, help::id_for(*c));
                             });
+                            if self.tag_visible(*c) {
+                                ui.horizontal(|ui| {
+                                    ui.add_space(26.0);
+                                    self.state_tag(ui, *c);
+                                });
+                            }
                         }
                         ui.horizontal_wrapped(|ui| {
                             if ui.add_enabled(!busy, egui::Button::new("Select all").small()).clicked() {
                                 self.sel = [true; 7];
+                                self.touched = [true; 7];
+                                self.auto_off = [false; 7];
                             }
                             if ui.add_enabled(!busy, egui::Button::new("None").small()).clicked() {
                                 self.sel = [false; 7];
+                                self.touched = [true; 7];
+                                self.auto_off = [false; 7];
                             }
+                            if ui.add_enabled(!busy && !self.checking(), egui::Button::new("Re-check").small()).on_hover_text("Look again at which tweaks are already in place and untick the ones that are. Read-only: changes nothing.").clicked() {
+                                self.touched = [false; 7];
+                                self.start_check(ctx);
+                            }
+                            help::mark(ui, "Reads your current settings (read-only) and unticks tweaks that are already fully in place. Tick one again to re-apply it.", help::ID_ACTIONS, expert);
                         });
                     });
                     theme::card(ui, "Apply options", |ui| {
@@ -1136,14 +1364,15 @@ mod gui {
                     });
                     theme::card(ui, "Actions", |ui| {
                         ui.horizontal_wrapped(|ui| {
-                            if ui.add_enabled(!busy && self.confirm.is_none() && !sel.is_empty(), theme::primary_button("Apply selected…")).on_hover_text("Review the exact changes and a pre-flight check, then confirm").clicked() {
+                            if ui.add_enabled(!busy && !self.checking() && self.confirm.is_none() && !sel.is_empty(), theme::primary_button("Apply selected…")).on_hover_text(if self.checking() { "Checking what is already applied…" } else { "Review the exact changes and a pre-flight check, then confirm" }).clicked() {
                                 self.refresh_preflight();
-                                self.confirm = Some(Pending::Apply { cats: sel.clone(), all: false });
+                                self.confirm = Some(Pending::Apply { cats: sel.clone(), all: false, skipped: vec![] });
                             }
                             help::mark(ui, "Shows a list of the exact changes and asks you to confirm before anything is written.", help::ID_ACTIONS, expert);
-                            if ui.add_enabled(!busy && self.confirm.is_none(), egui::Button::new("Apply all…").min_size(egui::vec2(120.0, 32.0))).clicked() {
+                            if ui.add_enabled(!busy && !self.checking() && self.confirm.is_none(), egui::Button::new("Apply all…").min_size(egui::vec2(120.0, 32.0))).on_hover_text("Everything that is not already applied (already-applied tweaks are skipped)").clicked() {
                                 self.refresh_preflight();
-                                self.confirm = Some(Pending::Apply { cats: Cat::ALL.to_vec(), all: true });
+                                let (cats, skipped) = self.split_applied(Cat::ALL.to_vec());
+                                self.confirm = Some(Pending::Apply { cats, all: true, skipped });
                             }
                             if ui.add_enabled(!busy, egui::Button::new(RichText::new("Verify (read-only)").color(k.info)).min_size(egui::vec2(140.0, 32.0))).on_hover_text("PASS / FAIL / WARN for every setting. Changes nothing.").clicked() {
                                 self.start(ctx, "Verify", ops::verify);
@@ -1153,7 +1382,7 @@ mod gui {
                         ui.add_space(2.0);
                         ui.horizontal_wrapped(|ui| {
                             let rsel: Vec<Cat> = sel.iter().copied().filter(|c| *c != Cat::Cleanup).collect();
-                            if ui.add_enabled(can_change && !rsel.is_empty(), egui::Button::new(RichText::new("Revert selected…").color(k.err))).on_hover_text("Restore recorded originals for the ticked tweaks").clicked() {
+                            if ui.add_enabled(can_change && !self.checking() && !rsel.is_empty(), egui::Button::new(RichText::new("Revert selected…").color(k.err))).on_hover_text("Restore recorded originals for the ticked tweaks").clicked() {
                                 self.confirm = Some(Pending::Revert { cats: rsel });
                             }
                             help::mark(ui, "Puts the recorded original settings back for the ticked tweaks. Cleanup cannot be reverted this way.", help::ID_ACTIONS, expert);

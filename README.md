@@ -6,12 +6,12 @@ PrimeCrew Tweakinator 5000 is a small Windows 10 utility from **PrimeCrew Softwa
 
 ## Download
 
-Get the latest files from the **[Releases page](https://github.com/primecrew/primecrew-tweakinator-5000/releases/latest)** (no GitHub account needed). The current release is **v1.5.5**.
+Get the latest files from the **[Releases page](https://github.com/primecrew/primecrew-tweakinator-5000/releases/latest)** (no GitHub account needed). The current release is **v1.5.6**.
 
-- **Installer version (recommended)** — [PrimeCrewTweakinator5000-v1.5.5-setup.exe](https://github.com/primecrew/primecrew-tweakinator-5000/releases/download/v1.5.5/PrimeCrewTweakinator5000-v1.5.5-setup.exe)  
+- **Installer version (recommended)** — [PrimeCrewTweakinator5000-v1.5.6-setup.exe](https://github.com/primecrew/primecrew-tweakinator-5000/releases/download/v1.5.6/PrimeCrewTweakinator5000-v1.5.6-setup.exe)  
   A normal setup. It adds a Start menu entry under PrimeCrew Software and appears in Add/Remove Programs.
 
-- **Portable version (no install) — [PrimeCrewTweakinator5000-v1.5.5-win64.zip](https://github.com/primecrew/primecrew-tweakinator-5000/releases/download/v1.5.5/PrimeCrewTweakinator5000-v1.5.5-win64.zip)**  
+- **Portable version (no install) — [PrimeCrewTweakinator5000-v1.5.6-win64.zip](https://github.com/primecrew/primecrew-tweakinator-5000/releases/download/v1.5.6/PrimeCrewTweakinator5000-v1.5.6-win64.zip)**  
   Unzip anywhere, run `PrimeCrewTweakinator5000.exe`. Nothing gets installed, and you can run it from a USB stick.
 
 **Requirements:** Windows 10 64-bit (aimed at Pro 22H2). The app asks for administrator permission (a UAC prompt) when you run it. The GUI needs a GPU/driver with OpenGL 2+ (normal on real hardware; may fail in a bare VM or some RDP sessions). No extra runtime. The app contains no network code and sends no telemetry.
@@ -60,6 +60,20 @@ Side effects: no cumulative or consumer-ESU patches, no Store installs or update
 **Temporarily allow updates** lifts only what the Microsoft Store needs: the no-connect and dummy-server policies, the `Win10Tweaks-NoWU-*` firewall rules, and `wuauserv` / `UsoSvc`. `NoAutoUpdate` and the WaaSMedic lock stay, so Windows does not auto-install OS updates in the window. Durations: until you click **Restore update kill**, or 30 / 60 / 120 minutes. State is in `C:\ProgramData\Win10Tweaks\tempallow.json`. A timed allow also registers a one-shot SYSTEM task `\Win10Tweaks\Win10Tweaks-RestoreWUKill`. When the app is running from the installed location, that task points at the installed exe. When it is running as a portable copy, the exe is staged at `C:\Program Files\Win10Tweaks\win10_tweaks.exe` (the same path earlier builds used) so SYSTEM never runs a user-writable file, and a timer created by an older build still fires. **Restore update kill** re-applies Updates exactly like Apply, and clears the task and any staged copy (it never deletes the installed exe).
 
 WinGet packages from the `winget` source (for example PowerToys) usually update without lifting the kill. Microsoft Store / `msstore` apps (for example the ChatGPT app) need Temporary allow.
+
+### Already applied check
+
+When the app opens (and after every Apply or Revert, or when you click **Re-check**), it runs the same read-only checks as Verify for each tweak, in the background, and **unticks tweaks that are already fully in place**. Each one gets an **Already applied** tag; a tweak that is only partly in place stays ticked with a **Partly applied** tag so Apply can finish the job. Hover a tag to see what is in place and what is missing. Nothing is written during the check.
+
+- Tick an already-applied tweak again to re-apply it (or to revert it with Revert selected). A box you changed by hand is left alone by the check.
+- **Apply all** skips tweaks that are already applied and the confirm window says how many.
+- SoftwareDistribution cleanup and Clean temp files are actions, not settings, so they get no tag and behave as before.
+- Windows 11-only values are not checked on Windows 10, so they never cause “Partly applied”.
+- A check that needs Administrator rights (installed apps, firewall rules) and cannot be read shows **Status unknown** instead of guessing.
+
+![Main window with Already applied and Partly applied tags (sample data)](docs/screenshots/01-main-menu-bar.png)
+
+![Apply all confirm window: 3 already applied, skipped (sample data)](docs/screenshots/15-apply-all-skipped.png)
 
 ### Verify and Revert
 
@@ -252,9 +266,9 @@ Output: `app/target/x86_64-pc-windows-gnullvm/release/PrimeCrewTweakinator5000.e
 Release artifacts:
 
 ```
-PrimeCrewTweakinator5000-v1.5.5-setup.exe
-PrimeCrewTweakinator5000-v1.5.5-win64.zip
-PrimeCrewTweakinator5000-v1.5.5-SHA256SUMS.txt
+PrimeCrewTweakinator5000-v1.5.6-setup.exe
+PrimeCrewTweakinator5000-v1.5.6-win64.zip
+PrimeCrewTweakinator5000-v1.5.6-SHA256SUMS.txt
   PrimeCrewTweakinator5000/PrimeCrewTweakinator5000.exe
   PrimeCrewTweakinator5000/README.md
 ```
