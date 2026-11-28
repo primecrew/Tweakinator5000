@@ -4,6 +4,7 @@
 
 mod catalog;
 mod help;
+mod problem;
 mod psgen;
 mod tempclean;
 mod theme;
@@ -76,6 +77,7 @@ mod gui {
 
     use crate::catalog::*;
     use crate::ops::{self, ApplySummary, Log, Lvl, Msg, Opts, LOG_LEGEND};
+    use crate::problem::{self, Problem};
     use crate::help;
     use crate::theme::{self, Look, Prefs};
     use crate::{psgen, sys};
@@ -152,6 +154,8 @@ mod gui {
         confirm: Option<Pending>,
         preflight: sys::Preflight,
         summary: Option<ApplySummary>,
+        /// Per-problem “Show details” state for the finished-summary window.
+        summary_open: Vec<bool>,
         ack_updates: bool,
         ack_all: bool,
         prefs: Prefs,
@@ -226,6 +230,7 @@ mod gui {
                 confirm: None,
                 preflight: sys::preflight(),
                 summary: None,
+                summary_open: vec![],
                 ack_updates: false,
                 ack_all: false,
                 prefs,
@@ -634,12 +639,21 @@ mod gui {
                     self.shot_tip = false;
                     self.confirm = None;
                     if self.summary.is_none() {
+                        let p = Problem::format(
+                            Cat::Copilot,
+                            "Microsoft.Copilot_8wekyb3d8bbwe",
+                            "couldn't remove",
+                            "Remove-AppxPackage : Deployment failed with HRESULT: 0x80073CFA,
+Removal failed. The package may be in use or is a part of Windows.
+At line:1 char:1",
+                        );
+                        self.summary_open = vec![true];
                         self.summary = Some(ApplySummary {
                             title: "Apply finished".into(),
                             set: 47,
                             skip: 8,
-                            errors: 0,
-                            problems: vec![],
+                            errors: 1,
+                            problems: vec![p],
                         });
                     }
                 }
@@ -755,9 +769,8 @@ mod gui {
                         Msg::Line(l, s, d) => self.log.push((l, s, d)),
                         Msg::Done(s) => finished = Some(s),
                         Msg::Summary(sum) => {
-                            if !self.prefs.expert {
-                                self.summary = Some(sum);
-                            }
+                            self.summary_open = vec![self.prefs.expert; sum.problems.len()];
+                            self.summary = Some(sum);
                         }
                     }
                 }
@@ -924,34 +937,50 @@ mod gui {
 
         fn summary_window(&mut self, ctx: &egui::Context) {
             let Some(sum) = self.summary.clone() else { return };
+            if self.summary_open.len() != sum.problems.len() {
+                self.summary_open = vec![self.prefs.expert; sum.problems.len()];
+            }
             let k = theme::t();
             let mut close = false;
             let mut stay = true;
+            let mut copy = false;
+            let mut open_logs = false;
             egui::Window::new(&sum.title)
                 .open(&mut stay)
                 .collapsible(false)
-                .resizable(false)
+                .resizable(true)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-                .default_width(560.0)
+                .default_width(620.0)
                 .show(ctx, |ui| {
                     if sum.errors == 0 {
                         ui.label(RichText::new("Everything worked.").heading().strong().color(k.ok));
                     } else {
-                        ui.label(RichText::new(format!("{} real problem(s) need your attention.", sum.errors)).heading().strong().color(k.err));
+                        let verb = if sum.errors == 1 { "needs" } else { "need" };
+                        ui.label(RichText::new(format!("{} {verb} your attention.", problem::problems_phrase(sum.errors))).heading().strong().color(k.err));
                     }
                     ui.add_space(8.0);
                     ui.label(RichText::new(format!("{} changes made", sum.set)).color(k.ok));
                     ui.label(RichText::new(format!("{} already done (skipped)", sum.skip)).color(k.muted));
-                    ui.label(RichText::new(format!("{} real problem{}", sum.errors, if sum.errors == 1 { "" } else { "s" })).color(if sum.errors == 0 { k.ok } else { k.err }));
+                    ui.label(RichText::new(problem::problems_phrase(sum.errors)).color(if sum.errors == 0 { k.ok } else { k.err }));
                     if !sum.problems.is_empty() {
                         ui.add_space(6.0);
                         ui.label(RichText::new("What went wrong").strong());
-                        egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
-                            for (tech, plain) in &sum.problems {
-                                ui.add(egui::Label::new(RichText::new(format!("• {plain}")).color(k.err)).wrap());
-                                if self.prefs.expert {
-                                    ui.add(egui::Label::new(RichText::new(tech).small().monospace().color(k.muted)).wrap());
+                        egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+                            for (i, p) in sum.problems.iter().enumerate() {
+                                ui.add(egui::Label::new(RichText::new(format!("• {}", p.plain)).color(k.err)).wrap());
+                                if !p.tech.is_empty() && p.tech != p.plain {
+                                    let open = self.summary_open.get(i).copied().unwrap_or(self.prefs.expert);
+                                    let label = if open { "Hide details" } else { "Show details" };
+                                    if ui.small_button(label).on_hover_text("Shows the raw technical message, the same text written to the log file.").clicked() {
+                                        if let Some(slot) = self.summary_open.get_mut(i) {
+                                            *slot = !open;
+                                        }
+                                    }
+                                    if open {
+                                        ui.add(egui::Label::new(RichText::new(&p.tech).small().monospace().color(k.muted)).wrap());
+                                    }
                                 }
+                                ui.add_space(4.0);
                             }
                         });
                     }
@@ -959,12 +988,30 @@ mod gui {
                     ui.add(egui::Label::new(RichText::new("Next: reboot this PC, then click Verify (read-only) to confirm everything stuck.").color(k.info)).wrap());
                     help::link(ui, help::ID_LOG_GUIDE);
                     ui.add_space(10.0);
-                    if ui.add(theme::primary_button("Close")).clicked() {
-                        close = true;
-                    }
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.add(theme::primary_button("Close")).clicked() {
+                            close = true;
+                        }
+                        if ui.add(egui::Button::new("Open log folder").min_size(egui::vec2(140.0, 30.0))).on_hover_text(r"Opens C:\ProgramData\Win10Tweaks\Logs in File Explorer.").clicked() {
+                            open_logs = true;
+                        }
+                        if !sum.problems.is_empty() {
+                            if ui.add(egui::Button::new("Copy details").min_size(egui::vec2(120.0, 30.0))).on_hover_text("Copies the problem list, including the raw technical text, to the clipboard.").clicked() {
+                                copy = true;
+                            }
+                        }
+                    });
                 });
+            if copy {
+                let t = sum.problems.iter().map(|p| p.copy_text()).collect::<Vec<_>>().join("\n\n");
+                ctx.copy_text(t);
+            }
+            if open_logs {
+                self.open_logs();
+            }
             if close || !stay {
                 self.summary = None;
+                self.summary_open.clear();
             }
         }
 

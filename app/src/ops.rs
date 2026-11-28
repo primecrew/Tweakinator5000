@@ -1,6 +1,7 @@
 //! Apply / Verify / Revert. Every change is logged as "target : old -> new".
 //! Originals are recorded once in C:\ProgramData\Win10Tweaks\state.json (same format as the PowerShell kit).
 use crate::catalog::*;
+use crate::problem::{self, Problem};
 use crate::sys::{self, Cur};
 use serde_json::{json, Map, Value};
 use std::io::Write;
@@ -45,38 +46,15 @@ pub struct ApplySummary {
     pub set: usize,
     pub skip: usize,
     pub errors: usize,
-    pub problems: Vec<(String, String)>,
+    pub problems: Vec<Problem>,
 }
 
 /// Shown at the top of the on-screen log in Beginner mode, and written once at the start of Apply.
 pub const LOG_LEGEND: &str = "'Access denied' followed by SET means Windows resisted and the app handled it. Only red ERROR lines need attention.";
 
+/// Kept for callers that only need the plain sentence (the summary and log now use `Problem`).
 pub fn plain_error(text: &str) -> String {
-    let t = text.to_ascii_lowercase();
-    if t.contains("aborted: no restore") || t.contains("restore point failed") || t.contains("restore point not created") {
-        "A System Restore point could not be created. System Protection may be off for drive C, or Windows already made one in the last 24 hours.".into()
-    } else if t.contains("0x80073cf1") || t.contains("package was not found") {
-        "An old leftover app entry was already gone, so there was nothing to remove.".into()
-    } else if t.contains("appx") || t.contains("provisioned") {
-        "A built-in Windows app could not be removed.".into()
-    } else if t.contains("firewall") {
-        "A firewall rule could not be added or removed.".into()
-    } else if t.contains("acl") || t.contains("ownership") {
-        "Windows would not let the app change permissions on a protected service key.".into()
-    } else if t.contains("service") && (t.contains("could not force") || t.contains("could not stop") || t.contains("could not start")) {
-        "A Windows service could not be changed or stopped.".into()
-    } else if t.contains("access is denied") || t.contains("os error 5") {
-        "Windows blocked a setting change.".into()
-    } else if t.contains("ed7ba470") || t.contains("god mode") {
-        "The God Mode folder could not be created on the Desktop.".into()
-    } else {
-        let one = text.split('\n').next().unwrap_or(text);
-        if one.chars().count() > 180 {
-            format!("{}…", one.chars().take(180).collect::<String>())
-        } else {
-            one.to_string()
-        }
-    }
+    Problem::from_line(text).plain
 }
 
 #[derive(Clone, Copy, Default)]
@@ -93,7 +71,7 @@ pub struct Log {
     pub errors: usize,
     pub sets: usize,
     pub skips: usize,
-    pub problems: Vec<(String, String)>,
+    pub problems: Vec<Problem>,
     pub counts: [usize; 3], // pass, fail, warn
 }
 
@@ -114,17 +92,34 @@ impl Log {
     }
     pub fn w_detail(&mut self, l: Lvl, s: impl Into<String>, detail: Option<String>) {
         let s = s.into();
+        if l == Lvl::Error {
+            self.push_problem(Problem::from_line(&s));
+            return;
+        }
         match l {
-            Lvl::Error => {
-                self.errors += 1;
-                self.problems.push((s.clone(), plain_error(&s)));
-            }
             Lvl::Set => self.sets += 1,
             Lvl::Skip => self.skips += 1,
             Lvl::Pass => self.counts[0] += 1,
             Lvl::Fail => self.counts[1] += 1,
             _ => {}
         }
+        self.emit(l, s, detail);
+    }
+    /// Record a real problem with the tweak and the item named in plain words (also used as the log line).
+    pub fn error(&mut self, cat: Cat, item: &str, action: &str, raw: impl ToString) {
+        self.push_problem(Problem::format(cat, item, action, &raw.to_string()));
+    }
+    pub fn error_opt(&mut self, cat: Option<Cat>, item: &str, action: &str, raw: impl ToString) {
+        self.push_problem(Problem::format_opt(cat, item, action, &raw.to_string()));
+    }
+    fn push_problem(&mut self, p: Problem) {
+        self.errors += 1;
+        let line = p.plain.clone();
+        let detail = if p.tech.is_empty() || p.tech == p.plain { None } else { Some(p.tech.clone()) };
+        self.problems.push(p);
+        self.emit(Lvl::Error, line, detail);
+    }
+    fn emit(&mut self, l: Lvl, s: String, detail: Option<String>) {
         if let Some(f) = self.file.as_mut() {
             let extra = detail.as_deref().map(|d| format!("  [{d}]")).unwrap_or_default();
             let _ = writeln!(f, "{} [{}] {}{}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"), l.tag(), s, extra);
@@ -252,7 +247,7 @@ pub(crate) fn set_reg(log: &mut Log, it: &RegItem) {
                     return;
                 }
             }
-            log.w(Lvl::Error, format!("{target} : failed ({e})"));
+            log.error(it.cat, &target, "couldn't write", &e);
         }
     }
 }
@@ -325,7 +320,7 @@ fn set_service(log: &mut Log, name: &str, start: u32, delayed: Option<u32>, stop
                     }
                     log.w_detail(Lvl::Set, format!("{target} : {cur} -> {start} via registry (Windows protects this service — normal; takes effect after reboot)"), Some(format!("SCM refused: {scm}")));
                 }
-                Err(e) if force => log.w(Lvl::Error, format!("{target} : could not force Start={start} ({e})")),
+                Err(e) if force => log.error(Cat::Updates, name, "couldn't change the start type of", &e),
                 Err(e) => log.w(Lvl::Warn, format!("{target} : Windows refused the change ({e})")),
             }
         }
@@ -360,7 +355,7 @@ fn lock_service_key(log: &mut Log, name: &str, deny_system: bool) -> bool {
     let cur = match sys::key_sddl(&k) {
         Ok(v) => v,
         Err(e) => {
-            log.w(Lvl::Error, format!("{k} ACL : cannot read ({e})"));
+            log.error(Cat::Updates, name, "couldn't read permissions for", &e);
             return false;
         }
     };
@@ -381,7 +376,7 @@ fn lock_service_key(log: &mut Log, name: &str, deny_system: bool) -> bool {
             true
         }
         Err(e) => {
-            log.w(Lvl::Error, format!("{k} ACL : take ownership failed ({e})"));
+            log.error(Cat::Updates, name, "couldn't take ownership of", &e);
             false
         }
     }
@@ -401,7 +396,7 @@ fn restore_acls(log: &mut Log) {
                 log.w(Lvl::Set, format!("{p} ACL : {now} -> {sd} [original owner + permissions restored]"));
                 forget(id);
             }
-            Err(x) => log.w(Lvl::Error, format!("{p} ACL : restore failed ({x}); original kept in state.json: {sd}")),
+            Err(x) => log.error(Cat::Updates, p, "couldn't restore permissions for", &format!("{x}; original kept in state.json: {sd}")),
         }
     }
 }
@@ -506,7 +501,7 @@ fn firewall_block(log: &mut Log) {
                 record_once(&format!("FW|{n}"), obj(json!({"Category": "Updates", "Kind": "Firewall", "Name": n})));
                 log.w(Lvl::Set, format!("Firewall rule {n} : <absent> -> Block outbound for service {s}"));
             }
-            (false, o) => log.w(Lvl::Error, format!("Firewall rule {n} : {}", o.lines().next().unwrap_or(""))),
+            (false, o) => log.error(Cat::Updates, &n, "couldn't add firewall rule", o),
         }
     }
 }
@@ -516,7 +511,7 @@ fn firewall_remove(log: &mut Log) {
         "Get-NetFirewallRule -PolicyStore PersistentStore -ErrorAction SilentlyContinue | Where-Object {{ $_.Name -like '{FW_PREFIX}*' }} | ForEach-Object {{ $n=$_.Name; Remove-NetFirewallRule -Name $n; $n }}"
     ));
     if !ok {
-        log.w(Lvl::Error, format!("Firewall rules {FW_PREFIX}* : remove failed ({})", out.lines().next().unwrap_or("")));
+        log.error(Cat::Updates, &format!("{FW_PREFIX}*"), "couldn't remove firewall rules", &out);
         return;
     }
     let names: Vec<&str> = out.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
@@ -738,7 +733,7 @@ pub fn restore_kill(log: &mut Log) {
     if e == 0 {
         log.w(Lvl::Info, "Restore update kill finished. Everything worked. Reboot, then Verify.");
     } else {
-        log.w(Lvl::Warn, format!("Restore update kill finished with {e} real problem(s). Reboot, then Verify."));
+        log.w(Lvl::Warn, format!("Restore update kill finished with {}. Reboot, then Verify.", problem::problems_phrase(e)));
     }
     log.emit_summary("Restore update kill finished");
     log.done("Update kill restored");
@@ -794,7 +789,7 @@ pub fn restore_point(log: &mut Log) -> bool {
         log.w(Lvl::Warn, format!("Restore point not created: {out} (Windows allows one per 24h by default)"));
         true
     } else {
-        log.w(Lvl::Error, format!("Restore point failed: {} (System Protection off for C:? Enable it in SystemPropertiesProtection.exe)", out.lines().next().unwrap_or("")));
+        log.error_opt(None, "a System Restore point", "couldn't create", &format!("{} (System Protection off for C:? Enable it in SystemPropertiesProtection.exe)", out.lines().next().unwrap_or("")));
         false
     }
 }
@@ -806,7 +801,7 @@ pub fn apply(log: &mut Log, cats: &[Cat], o: Opts) {
         log.w(Lvl::Warn, SECURITY_NOTE);
     }
     if o.restore_point && !restore_point(log) {
-        log.w(Lvl::Error, "Aborted: no restore point. Untick 'Create restore point' to proceed without one.");
+        log.error_opt(None, "a System Restore point", "couldn't create", "Aborted: no restore point. Untick 'Create restore point' to proceed without one.");
         log.done("Apply aborted");
         return;
     }
@@ -846,7 +841,7 @@ pub fn apply(log: &mut Log, cats: &[Cat], o: Opts) {
     if e == 0 {
         log.w(Lvl::Info, "Apply finished. Everything worked. Reboot, then Verify.");
     } else {
-        log.w(Lvl::Warn, format!("Apply finished with {e} real problem(s). Reboot, then Verify."));
+        log.w(Lvl::Warn, format!("Apply finished with {}. Reboot, then Verify.", problem::problems_phrase(e)));
     }
     log.emit_summary("Apply finished");
     log.done("Apply finished");
@@ -904,7 +899,7 @@ fn copilot(log: &mut Log, keep_m365: bool) {
             } else if package_not_found(&o2) {
                 log.w(Lvl::Skip, format!("Appx {f} : old leftover entry, nothing to remove"));
             } else {
-                log.w(Lvl::Error, format!("Appx {f} : remove failed ({})", o2.lines().next().unwrap_or("")));
+                log.error(Cat::Copilot, &f, "couldn't remove", &o2);
             }
         }
         let (_, out) = sys::ps(&format!(
@@ -916,7 +911,7 @@ fn copilot(log: &mut Log, keep_m365: bool) {
             if ok {
                 log.w(Lvl::Set, format!("Provisioned {pn} : present -> removed"));
             } else {
-                log.w(Lvl::Error, format!("Provisioned {pn} : remove failed ({})", o.lines().next().unwrap_or("")));
+                log.error(Cat::Copilot, pn, "couldn't remove the provisioned package", &o);
             }
         }
         let k = format!(r"{DEPROV_ROOT}\{family}");
@@ -926,7 +921,7 @@ fn copilot(log: &mut Log, keep_m365: bool) {
             record_once(&format!("KEY|{k}"), obj(json!({"Category": "Copilot", "Kind": "RegistryKey", "Path": k, "Existed": false})));
             match sys::reg_create_key(&k) {
                 Ok(()) => log.w(Lvl::Set, format!("{k} : <absent> -> key created (blocks reinstall on update)")),
-                Err(e) => log.w(Lvl::Error, format!("{k} : {e}")),
+                Err(e) => log.error(Cat::Copilot, &k, "couldn't create the block-reinstall key", &e),
             }
         }
     }
@@ -948,7 +943,7 @@ fn godmode(log: &mut Log) {
             record_once(&format!("GODMODE|{}", p.display()), obj(json!({"Category": "GodMode", "Kind": "Folder", "Path": p.display().to_string(), "Existed": false})));
             log.w(Lvl::Set, format!("{} : <absent> -> created", p.display()));
         }
-        Err(e) => log.w(Lvl::Error, format!("{} : {e}", p.display())),
+        Err(e) => log.error(Cat::GodMode, "the God Mode folder", "couldn't create", &e),
     }
 }
 
@@ -988,7 +983,7 @@ fn cleanup(log: &mut Log, force: bool) {
         if ok {
             log.w(Lvl::Set, format!("Service {s} : {st} -> Stopped"));
         } else {
-            log.w(Lvl::Error, format!("Service {s} : could not stop ({}). Cleanup aborted.", out.lines().next().unwrap_or("")));
+            log.error(Cat::Cleanup, s, "couldn't stop", &format!("{}. Cleanup aborted.", out.lines().next().unwrap_or("")));
             return;
         }
     }
@@ -1024,7 +1019,7 @@ fn cleanup(log: &mut Log, force: bool) {
     if let Ok(m) = std::fs::metadata(&f) {
         match std::fs::remove_file(&f) {
             Ok(()) => log.w(Lvl::Set, format!("{} : {} bytes -> deleted", f.display(), m.len())),
-            Err(e) => log.w(Lvl::Error, format!("{} : {e}", f.display())),
+            Err(e) => log.error(Cat::Cleanup, "ReportingEvents.log", "couldn't delete", &e),
         }
     } else {
         log.w(Lvl::Skip, format!("{} not present", f.display()));
@@ -1437,7 +1432,7 @@ pub(crate) fn revert_reg_item(log: &mut Log, it: &RegItem) {
             if cur != Cur::Absent {
                 match sys::reg_delete_value(it.path, it.name) {
                     Ok(()) => log.w(Lvl::Set, format!("{target} : {} -> <absent> [was not set before]", cur.show())),
-                    Err(x) => log.w(Lvl::Error, format!("{target} : {x}")),
+                    Err(x) => log.error(it.cat, &target, "couldn't restore", &x),
                 }
             }
             forget(&id);
@@ -1446,7 +1441,7 @@ pub(crate) fn revert_reg_item(log: &mut Log, it: &RegItem) {
             if matches(&cur, it.val) {
                 match sys::reg_delete_value(it.path, it.name) {
                     Ok(()) => log.w(Lvl::Set, format!("{target} : {} -> <absent> [no recorded original; Windows default applies]", cur.show())),
-                    Err(x) => log.w(Lvl::Error, format!("{target} : {x}")),
+                    Err(x) => log.error(it.cat, &target, "couldn't restore", &x),
                 }
             } else {
                 log.w(Lvl::Skip, format!("{target} not set by this kit (now {}) - left alone", cur.show()));
@@ -1489,7 +1484,7 @@ pub fn revert(log: &mut Log, cats: &[Cat]) {
             if sys::key_exists(&k) {
                 match sys::reg_delete_key(&k) {
                     Ok(()) => log.w(Lvl::Set, format!("{k} : present -> deleted")),
-                    Err(e) => log.w(Lvl::Error, format!("{k} : {e}")),
+                    Err(e) => log.error(Cat::Copilot, &k, "couldn't delete the block-reinstall key", &e),
                 }
             }
             forget(&format!("KEY|{k}"));
@@ -1501,12 +1496,18 @@ pub fn revert(log: &mut Log, cats: &[Cat]) {
         if g.exists() {
             match std::fs::remove_dir_all(&g) {
                 Ok(()) => log.w(Lvl::Set, format!("{} : present -> removed", g.display())),
-                Err(e) => log.w(Lvl::Error, format!("{} : {e}", g.display())),
+                Err(e) => log.error(Cat::GodMode, "the God Mode folder", "couldn't remove", &e),
             }
         }
         forget(&format!("GODMODE|{}", g.display()));
     }
-    log.w(Lvl::Info, "Revert finished. Reboot. Revert cannot recreate an unknown earlier state perfectly.");
+    let e = log.errors;
+    if e == 0 {
+        log.w(Lvl::Info, "Revert finished. Reboot. Revert cannot recreate an unknown earlier state perfectly.");
+    } else {
+        log.w(Lvl::Warn, format!("Revert finished with {}. Reboot. Revert cannot recreate an unknown earlier state perfectly.", problem::problems_phrase(e)));
+    }
+    log.emit_summary("Revert finished");
     log.done("Revert finished");
 }
 

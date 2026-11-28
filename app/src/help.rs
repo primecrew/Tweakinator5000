@@ -298,7 +298,7 @@ A typical first use:
 3. Leave “Create System Restore point before Apply” ticked.
 4. Click Apply selected…, read the list, and confirm. If you chose the Windows Update kill, you must also tick that you understand security patches will be blocked.
 5. Before anything is written, Apply shows a pre-flight check of this PC (administrator, UAC, antivirus, a pending reboot, and whether this is Windows 10). It only reports; it never changes those settings.
-6. After Apply, a short summary tells you how many changes were made, how many were already done, and whether anything actually failed. If there were no real problems, it says “Everything worked.” Reboot, then click Verify.
+6. After Apply, a short summary tells you how many changes were made, how many were already done, and whether anything actually failed. If there were no real problems, it says “Everything worked.” A real problem names the tweak and the item (with Show details for the raw message, and Open log folder / Copy details). Reboot, then click Verify.
 7. Click Verify (read-only) and read the log. PASS is good. FAIL means something did not stick. WARN is often expected on Windows 10 Pro for a few policies. In the log, a line that mentions “Access denied” and is tagged SET is normal — Windows resisted and the app handled it. Only red ERROR lines need attention.
 
 Circled question marks next to settings show a short explanation when you hover them. Click a mark, or a Help link, to open the matching topic here. Press F1 any time to open this Help window.
@@ -332,7 +332,7 @@ Already applied check (read-only)
 
 Apply
 • Shows a confirmation window with a read-only pre-flight check of this PC, then a list of every change that will be made (registry values, plus extra steps such as services or tasks).
-• When Apply finishes, Beginner mode shows a summary: changes made, already done, and real problems, plus what to do next (reboot, then Verify). If there were no real problems, it says “Everything worked.”
+• When Apply (or Revert, or Restore update kill) finishes, a summary shows changes made, already done, and real problems, plus what to do next (reboot, then Verify). If there were no real problems, it says “Everything worked.” Each real problem names the tweak and the specific item in plain words, in Beginner and Expert mode (for example “Copilot: couldn't remove Microsoft.Copilot (error 0x80073CFA)”), plus a short hint when the cause is known. Click Show details for the raw technical text (open by default in Expert mode). Open log folder opens C:\\ProgramData\\Win10Tweaks\\Logs; Copy details puts the list, including that raw text, on the clipboard.
 • By default a System Restore point is created first. If that box is ticked and the restore point cannot be created, Apply stops and nothing else is written.
 • The Windows Update kill also requires an “I understand” tick, because it blocks security and ESU patches.
 • Apply all lists every tweak that is not already applied (the OneDrive wizard is never part of Apply all) and needs a second confirmation tick.
@@ -779,8 +779,12 @@ The same is true for a leftover Store app entry that is already gone (SKIP: old 
 
 In Beginner mode a short legend sits at the top of the log: “'Access denied' followed by SET means Windows resisted and the app handled it. Only red ERROR lines need attention.”
 
-When Apply finishes, Beginner mode also shows a summary with counts of changes made, already done, and real problems. If the real-problem count is 0, it says “Everything worked.” For any real error it gives a one-line explanation. Reboot, then click Verify.
+When Apply (or Revert, or Restore update kill) finishes, a summary shows counts of changes made, already done, and real problems. If the real-problem count is 0, it says “Everything worked.” Each real problem names the tweak and the specific item in plain words — for example “Copilot: couldn't remove Microsoft.Copilot (error 0x80073CFA)” — and a short hint when the cause is known (for example that the app is part of Windows, is in use, or needs a reboot). That same line is written to the on-screen log and to the log file.
 
-Log files live in C:\\ProgramData\\Win10Tweaks\\Logs. File ▸ Open logs folder opens that folder. The on-screen Copy button copies what you see (in Expert mode that includes the technical detail).
+Click Show details under a problem to see the raw technical text in a monospace type. This is available in Beginner mode; in Expert mode the details start open. Open log folder (on the summary, or File then Open logs folder) opens C:\\ProgramData\\Win10Tweaks\\Logs in File Explorer. Copy details copies the problem list, including the raw text, to the clipboard.
+
+Reboot, then click Verify.
+
+Log files live in C:\\ProgramData\\Win10Tweaks\\Logs. File ▸ Open logs folder opens that folder. The on-screen Copy button on the log copies what you see (in Expert mode that includes the quieter technical detail on each line).
 ";
 

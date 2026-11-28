@@ -6,12 +6,12 @@ PrimeCrew Tweakinator 5000 is a small Windows 10 utility from **PrimeCrew Softwa
 
 ## Download
 
-Get the latest files from the **[Releases page](https://github.com/primecrew/primecrew-tweakinator-5000/releases/latest)** (no GitHub account needed). The current release is **v1.5.6**.
+Get the latest files from the **[Releases page](https://github.com/primecrew/primecrew-tweakinator-5000/releases/latest)** (no GitHub account needed). The current release is **v1.5.7**.
 
-- **Installer version (recommended)** — [PrimeCrewTweakinator5000-v1.5.6-setup.exe](https://github.com/primecrew/primecrew-tweakinator-5000/releases/download/v1.5.6/PrimeCrewTweakinator5000-v1.5.6-setup.exe)  
+- **Installer version (recommended)** — [PrimeCrewTweakinator5000-v1.5.7-setup.exe](https://github.com/primecrew/primecrew-tweakinator-5000/releases/download/v1.5.7/PrimeCrewTweakinator5000-v1.5.7-setup.exe)  
   A normal setup. It adds a Start menu entry under PrimeCrew Software and appears in Add/Remove Programs.
 
-- **Portable version (no install) — [PrimeCrewTweakinator5000-v1.5.6-win64.zip](https://github.com/primecrew/primecrew-tweakinator-5000/releases/download/v1.5.6/PrimeCrewTweakinator5000-v1.5.6-win64.zip)**  
+- **Portable version (no install) — [PrimeCrewTweakinator5000-v1.5.7-win64.zip](https://github.com/primecrew/primecrew-tweakinator-5000/releases/download/v1.5.7/PrimeCrewTweakinator5000-v1.5.7-win64.zip)**  
   Unzip anywhere, run `PrimeCrewTweakinator5000.exe`. Nothing gets installed, and you can run it from a USB stick.
 
 **Requirements:** Windows 10 64-bit (aimed at Pro 22H2). The app asks for administrator permission (a UAC prompt) when you run it. The GUI needs a GPU/driver with OpenGL 2+ (normal on real hardware; may fail in a bare VM or some RDP sessions). No extra runtime. The app contains no network code and sends no telemetry.
@@ -151,7 +151,9 @@ The About popup (Help menu only) shows the app icon, the name, the version from 
 
 Before Apply writes anything, a read-only **pre-flight check** reports (in plain language, with a Help link for each item): whether the app is elevated (with a **Restart as administrator** button if it is not), whether the signed-in account is an administrator, the UAC level (info only — the app never changes UAC), Microsoft Defender Tamper Protection (info; it does not block these tweaks), any third-party antivirus (which may block or quarantine the app — a whitelist tip is shown), a mismatch between the elevated and signed-in accounts, a pending reboot, and whether this is Windows 10 or 11. The same checklist sits on the main window under **This PC**. Nothing in the check is changed automatically.
 
-After Apply, Beginner mode shows a **summary** with counts of changes made, already done (skipped), and real problems, plus next steps (reboot, then Verify). If there were no real problems, it says “Everything worked.” Each real error gets a one-line explanation.
+After Apply (and after Revert or Restore update kill), a **summary** shows counts of changes made, already done (skipped), and real problems, plus next steps (reboot, then Verify). If there were no real problems, it says “Everything worked.” Each real problem names the tweak and the specific item in plain words, in Beginner and Expert mode (for example “Copilot: couldn't remove Microsoft.Copilot (error 0x80073CFA)”), with a short hint when the cause is known. **Show details** reveals the raw technical text (open by default in Expert mode). **Open log folder** and **Copy details** are on the same window.
+
+![Apply finished: 1 real problem names Copilot and the package, with Show details, Open log folder and Copy details (sample data)](docs/screenshots/06-apply-summary.png)
 
 The log has a Beginner-mode legend: “'Access denied' followed by SET means Windows resisted and the app handled it. Only red ERROR lines need attention.” Lines where Windows protects a task or the WaaSMedic service use plain wording; the raw text is kept in the log file and, in Expert mode, on screen in a quieter style. A leftover Store app version that is already gone, a News and interests value that Windows locks, and Windows 11-only widget values on Windows 10 are no longer reported as errors, and Verify does not fail on them.
 
@@ -266,9 +268,9 @@ Output: `app/target/x86_64-pc-windows-gnullvm/release/PrimeCrewTweakinator5000.e
 Release artifacts:
 
 ```
-PrimeCrewTweakinator5000-v1.5.6-setup.exe
-PrimeCrewTweakinator5000-v1.5.6-win64.zip
-PrimeCrewTweakinator5000-v1.5.6-SHA256SUMS.txt
+PrimeCrewTweakinator5000-v1.5.7-setup.exe
+PrimeCrewTweakinator5000-v1.5.7-win64.zip
+PrimeCrewTweakinator5000-v1.5.7-SHA256SUMS.txt
   PrimeCrewTweakinator5000/PrimeCrewTweakinator5000.exe
   PrimeCrewTweakinator5000/README.md
 ```

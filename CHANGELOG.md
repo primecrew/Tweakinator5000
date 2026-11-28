@@ -2,6 +2,14 @@
 
 User-facing history for PrimeCrew Tweakinator 5000.
 
+## 1.5.7
+
+- The Apply finished summary (and the same window after Revert or Restore update kill) now names every real problem in plain words in Beginner and Expert mode: the tweak and the specific item, plus any Windows error code, for example “Copilot: couldn't remove Microsoft.Copilot (error 0x80073CFA)”. A short hint is added when the cause is known (the app is part of Windows and can't be uninstalled, it is in use, or a reboot is needed). The same line is written to the on-screen log and the log file.
+- **Show details** under a problem reveals the raw technical text, in Beginner mode too. In Expert mode the details start open.
+- **Open log folder** opens `C:\ProgramData\Win10Tweaks\Logs` in File Explorer. **Copy details** copies the problem list, including the raw text, to the clipboard.
+- The heading no longer says “1 real problem(s)”: it is “1 real problem needs your attention” or “N real problems need your attention”.
+- Help (Understanding the log, Getting started, and Apply, Verify and Revert) describes where the details live.
+
 ## 1.5.6
 
 - New: the app now checks what is already in place before you apply anything. When it opens, after every Apply or Revert, and when you click the new **Re-check** button, it runs the same read-only checks as Verify for each tweak in the background (the window stays usable; each tweak shows “Checking…”). A tweak that is fully in place is unticked and tagged **Already applied**; one that is only partly in place stays ticked and is tagged **Partly applied**. Hover a tag for details. You can still tick a tweak again to re-apply it.

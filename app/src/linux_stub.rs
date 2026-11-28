@@ -8,6 +8,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use crate::catalog::{Cat, CatState, Tally};
+use crate::problem::Problem;
 
 pub mod ops {
     use super::*;
@@ -51,7 +52,7 @@ pub mod ops {
         pub set: usize,
         pub skip: usize,
         pub errors: usize,
-        pub problems: Vec<(String, String)>,
+        pub problems: Vec<Problem>,
     }
 
     pub const LOG_LEGEND: &str = "'Access denied' followed by SET means Windows resisted and the app handled it. Only red ERROR lines need attention.";
@@ -70,7 +71,7 @@ pub mod ops {
         pub errors: usize,
         pub sets: usize,
         pub skips: usize,
-        pub problems: Vec<(String, String)>,
+        pub problems: Vec<Problem>,
         pub counts: [usize; 3],
     }
 
