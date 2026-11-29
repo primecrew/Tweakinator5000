@@ -6,12 +6,12 @@ PrimeCrew Tweakinator 5000 is a small Windows 10 utility from **PrimeCrew Softwa
 
 ## Download
 
-Get the latest files from the **[Releases page](https://github.com/primecrew/PrimeCrew-Tweakinator-5000/releases/latest)** (no GitHub account needed). The current release is **v1.5.8**.
+Get the latest files from the **[Releases page](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/latest)** (no GitHub account needed). The current release is **v1.5.8**.
 
-- **Installer version (recommended)** — [PrimeCrewTweakinator5000-v1.5.8-setup.exe](https://github.com/primecrew/PrimeCrew-Tweakinator-5000/releases/download/v1.5.8/PrimeCrewTweakinator5000-v1.5.8-setup.exe)  
+- **Installer version (recommended)** — [PrimeCrewTweakinator5000-v1.5.8-setup.exe](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/download/v1.5.8/PrimeCrewTweakinator5000-v1.5.8-setup.exe)  
   A normal setup. It adds a Start menu entry under PrimeCrew Software and appears in Add/Remove Programs.
 
-- **Portable version (no install) — [PrimeCrewTweakinator5000-v1.5.8-win64.zip](https://github.com/primecrew/PrimeCrew-Tweakinator-5000/releases/download/v1.5.8/PrimeCrewTweakinator5000-v1.5.8-win64.zip)**  
+- **Portable version (no install) — [PrimeCrewTweakinator5000-v1.5.8-win64.zip](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/download/v1.5.8/PrimeCrewTweakinator5000-v1.5.8-win64.zip)**  
   Unzip anywhere, run `PrimeCrewTweakinator5000.exe`. Nothing gets installed, and you can run it from a USB stick.
 
 **Requirements:** Windows 10 64-bit (aimed at Pro 22H2). The app asks for administrator permission (a UAC prompt) when you run it. The GUI needs a GPU/driver with OpenGL 2+ (normal on real hardware; may fail in a bare VM or some RDP sessions). No extra runtime. The app contains no network code and sends no telemetry.
