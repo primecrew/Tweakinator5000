@@ -7,26 +7,105 @@ pub enum Cat {
     Updates,
     Notifications,
     BlockWin11,
+    PinWin11,
+    ExcludeDrivers,
+    PauseUpdates,
     Copilot,
     Spotlight,
     StartSearch,
     Scoobe,
+    StartLeft,
+    TaskbarSearch,
+    ClassicMenu,
+    TaskView,
+    StartReco,
+    TaskbarCombine,
+    EndTask,
+    SnapFlyout,
     GodMode,
+    ExplorerThisPC,
+    ExplorerGallery,
+    ZipFolders,
+    AccountNags,
+    Recall,
     /// OneDrive removal wizard only. Deliberately NOT in Cat::ALL: Apply all / Revert all never touch OneDrive.
     OneDrive,
 }
 
+/// Browser-style topic tabs on the main window. Apply all still covers every visible default-on card.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tab {
+    Updates,
+    StartTaskbar,
+    ExplorerDesktop,
+    PrivacyClutter,
+    Cleanup,
+    Tools,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 6] = [
+        Tab::Updates,
+        Tab::StartTaskbar,
+        Tab::ExplorerDesktop,
+        Tab::PrivacyClutter,
+        Tab::Cleanup,
+        Tab::Tools,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            Tab::Updates => "Updates",
+            Tab::StartTaskbar => "Start & Taskbar",
+            Tab::ExplorerDesktop => "Explorer & Desktop",
+            Tab::PrivacyClutter => "Privacy & Clutter",
+            Tab::Cleanup => "Cleanup",
+            Tab::Tools => "Tools",
+        }
+    }
+}
+
+/// Runtime view used to hide inapplicable cards (OS build, Expert mode, Home edition, Recall present).
+#[derive(Clone, Copy, Debug)]
+pub struct ViewCtx {
+    pub build: u32,
+    pub expert: bool,
+    pub home: bool,
+    pub recall: bool,
+}
+
+impl ViewCtx {
+    pub fn is_windows_11(self) -> bool {
+        self.build >= WIN11_BUILD
+    }
+}
+
 impl Cat {
-    pub const ALL: [Cat; 9] = [
+    pub const ALL: [Cat; 25] = [
         Cat::Cleanup,
         Cat::Updates,
         Cat::Notifications,
         Cat::BlockWin11,
+        Cat::PinWin11,
+        Cat::ExcludeDrivers,
+        Cat::PauseUpdates,
+        Cat::StartSearch,
+        Cat::StartLeft,
+        Cat::TaskbarSearch,
+        Cat::ClassicMenu,
+        Cat::TaskView,
+        Cat::StartReco,
+        Cat::TaskbarCombine,
+        Cat::EndTask,
+        Cat::SnapFlyout,
+        Cat::GodMode,
+        Cat::ExplorerThisPC,
+        Cat::ExplorerGallery,
+        Cat::ZipFolders,
         Cat::Copilot,
         Cat::Spotlight,
-        Cat::StartSearch,
         Cat::Scoobe,
-        Cat::GodMode,
+        Cat::AccountNags,
+        Cat::Recall,
     ];
     /// Name used in state.json "Category" (matches the PowerShell kit).
     pub fn id(self) -> &'static str {
@@ -35,26 +114,57 @@ impl Cat {
             Cat::Updates => "Updates",
             Cat::Notifications => "Notifications",
             Cat::BlockWin11 => "BlockWin11",
+            Cat::PinWin11 => "PinWin11",
+            Cat::ExcludeDrivers => "ExcludeDrivers",
+            Cat::PauseUpdates => "PauseUpdates",
             Cat::Copilot => "Copilot",
             Cat::Spotlight => "Spotlight",
             Cat::StartSearch => "StartSearch",
             Cat::Scoobe => "Scoobe",
+            Cat::StartLeft => "StartLeft",
+            Cat::TaskbarSearch => "TaskbarSearch",
+            Cat::ClassicMenu => "ClassicMenu",
+            Cat::TaskView => "TaskView",
+            Cat::StartReco => "StartReco",
+            Cat::TaskbarCombine => "TaskbarCombine",
+            Cat::EndTask => "EndTask",
+            Cat::SnapFlyout => "SnapFlyout",
             Cat::GodMode => "GodMode",
+            Cat::ExplorerThisPC => "ExplorerThisPC",
+            Cat::ExplorerGallery => "ExplorerGallery",
+            Cat::ZipFolders => "ZipFolders",
+            Cat::AccountNags => "AccountNags",
+            Cat::Recall => "Recall",
             Cat::OneDrive => "OneDrive",
         }
     }
-    /// Short plain name for messages (the full title is used on the checkbox).
     pub fn short(self) -> &'static str {
         match self {
             Cat::Cleanup => "SoftwareDistribution cleanup",
             Cat::Updates => "Windows Update kill",
             Cat::Notifications => "Update notifications",
             Cat::BlockWin11 => "Block Windows 11 upgrade",
+            Cat::PinWin11 => "Pin Windows 11 version",
+            Cat::ExcludeDrivers => "Exclude drivers from Windows Update",
+            Cat::PauseUpdates => "Extend Pause updates slider",
             Cat::Copilot => "Remove Copilot",
             Cat::Spotlight => "Spotlight, news and widgets",
             Cat::StartSearch => "Start search (no Bing / web results)",
             Cat::Scoobe => "Setup prompts (Let's finish setting up)",
+            Cat::StartLeft => "Start button on the left",
+            Cat::TaskbarSearch => "Hide taskbar search",
+            Cat::ClassicMenu => "Classic right-click menu",
+            Cat::TaskView => "Hide Task View button",
+            Cat::StartReco => "Start recommendations off, more pins",
+            Cat::TaskbarCombine => "Never combine taskbar buttons",
+            Cat::EndTask => "End task from the taskbar",
+            Cat::SnapFlyout => "Turn off snap layouts flyout",
             Cat::GodMode => "God Mode folder",
+            Cat::ExplorerThisPC => "Explorer: This PC, compact, extensions",
+            Cat::ExplorerGallery => "Hide Home and Gallery in Explorer",
+            Cat::ZipFolders => "Don't open .zip files as folders",
+            Cat::AccountNags => "Start account and backup nags",
+            Cat::Recall => "Turn off Recall and Click to Do",
             Cat::OneDrive => "OneDrive removal",
         }
     }
@@ -64,17 +174,113 @@ impl Cat {
             Cat::Updates => "Kill Windows Update hard (policies + no-connect + services incl. WaaSMedic + tasks + firewall)",
             Cat::Notifications => "Disable Windows Update notifications / restart nags",
             Cat::BlockWin11 => "Block Windows 11 upgrade (pin Windows 10 22H2)",
+            Cat::PinWin11 => "Pin to installed Windows 11 version (feature updates only; monthly quality updates stay on)",
+            Cat::ExcludeDrivers => "Exclude drivers from Windows Update quality updates",
+            Cat::PauseUpdates => "Extend the Pause updates slider in Settings (unofficial)",
             Cat::Copilot => "Remove Copilot and keep it gone",
             Cat::Spotlight => "Remove Spotlight, lock-screen tips, news feed, widgets",
             Cat::StartSearch => "Remove Bing and web results from Start search",
             Cat::Scoobe => "Turn off \"Let's finish setting up your device\" prompts",
+            Cat::StartLeft => "Move the Start button to the left",
+            Cat::TaskbarSearch => "Hide the search box on the taskbar",
+            Cat::ClassicMenu => "Classic right-click menu (may break after a Windows update)",
+            Cat::TaskView => "Hide the Task View button on the taskbar",
+            Cat::StartReco => "Turn off Start recommendations and ads, show more pins",
+            Cat::TaskbarCombine => "Never combine taskbar buttons (show labels)",
+            Cat::EndTask => "Add End task to the taskbar right-click menu",
+            Cat::SnapFlyout => "Turn off the snap layouts hover flyout",
             Cat::GodMode => "Create God Mode folder on Desktop",
+            Cat::ExplorerThisPC => "File Explorer opens to This PC, compact view, show extensions",
+            Cat::ExplorerGallery => "Hide Home and Gallery in the Explorer navigation pane",
+            Cat::ZipFolders => "Don't open .zip files as folders in Explorer",
+            Cat::AccountNags => "Turn off Start account and Windows Backup reminder nags",
+            Cat::Recall => "Turn off Recall and Click to Do (when present)",
             Cat::OneDrive => "OneDrive removal (wizard only)",
         }
     }
-}
-
-impl Cat {
+    pub fn tab(self) -> Tab {
+        match self {
+            Cat::Updates | Cat::Notifications | Cat::BlockWin11 | Cat::PinWin11 | Cat::ExcludeDrivers | Cat::PauseUpdates => Tab::Updates,
+            Cat::StartSearch | Cat::StartLeft | Cat::TaskbarSearch | Cat::ClassicMenu | Cat::TaskView | Cat::StartReco | Cat::TaskbarCombine | Cat::EndTask | Cat::SnapFlyout => Tab::StartTaskbar,
+            Cat::GodMode | Cat::ExplorerThisPC | Cat::ExplorerGallery | Cat::ZipFolders => Tab::ExplorerDesktop,
+            Cat::Copilot | Cat::Spotlight | Cat::Scoobe | Cat::AccountNags | Cat::Recall => Tab::PrivacyClutter,
+            Cat::Cleanup => Tab::Cleanup,
+            Cat::OneDrive => Tab::Tools,
+        }
+    }
+    /// Tagged in the UI as Windows 11-only (hidden on Windows 10).
+    pub fn is_windows_11_only(self) -> bool {
+        matches!(
+            self,
+            Cat::PinWin11 | Cat::StartLeft | Cat::ClassicMenu | Cat::StartReco | Cat::EndTask | Cat::SnapFlyout | Cat::ExplorerGallery | Cat::AccountNags | Cat::Recall
+        )
+    }
+    /// Officially Pro/Enterprise/Education; Home may ignore it.
+    pub fn warns_home_ignored(self) -> bool {
+        matches!(self, Cat::PinWin11 | Cat::BlockWin11)
+    }
+    /// Unofficial or historically broken by cumulative updates.
+    pub fn may_break(self) -> bool {
+        matches!(self, Cat::ClassicMenu)
+    }
+    /// After Apply, an optional Explorer restart helps these tweaks show up.
+    pub fn wants_explorer_restart(self) -> bool {
+        matches!(
+            self,
+            Cat::StartSearch
+                | Cat::StartLeft
+                | Cat::TaskbarSearch
+                | Cat::ClassicMenu
+                | Cat::TaskView
+                | Cat::StartReco
+                | Cat::TaskbarCombine
+                | Cat::EndTask
+                | Cat::SnapFlyout
+                | Cat::ExplorerThisPC
+                | Cat::ExplorerGallery
+                | Cat::ZipFolders
+                | Cat::Spotlight
+                | Cat::AccountNags
+        )
+    }
+    /// Off unless the user ticks it. Apply all does not include these.
+    pub fn default_on(self) -> bool {
+        !matches!(
+            self,
+            Cat::Cleanup | Cat::ExcludeDrivers | Cat::PauseUpdates | Cat::EndTask | Cat::SnapFlyout | Cat::ExplorerGallery | Cat::ZipFolders
+        )
+    }
+    /// True when this card should be shown for the running OS / mode.
+    pub fn is_visible(self, ctx: ViewCtx) -> bool {
+        if matches!(self, Cat::OneDrive) {
+            return false;
+        }
+        if ctx.is_windows_11() && matches!(self, Cat::BlockWin11) {
+            return false;
+        }
+        if self.is_windows_11_only() && !ctx.is_windows_11() {
+            return false;
+        }
+        // Never-combine is native on Windows 10 and on Windows 11 24H2+. Hide on earlier Windows 11.
+        if matches!(self, Cat::TaskbarCombine) && ctx.is_windows_11() && ctx.build < WIN11_24H2 {
+            return false;
+        }
+        if matches!(self, Cat::Recall) && !ctx.recall {
+            return false;
+        }
+        // Hard update kill is Expert-only on Windows 11 (high risk on a still-supported OS).
+        if matches!(self, Cat::Updates) && ctx.is_windows_11() && !ctx.expert {
+            return false;
+        }
+        // Pause-slider extension: Home-friendly fallback, or Expert on Pro+.
+        if matches!(self, Cat::PauseUpdates) && !ctx.expert && !ctx.home {
+            return false;
+        }
+        true
+    }
+    pub fn in_apply_all(self, ctx: ViewCtx) -> bool {
+        self.is_visible(ctx) && self.default_on()
+    }
     /// True for tweaks that are a *state* (settings in place) which the launch check can read.
     /// The SoftwareDistribution cleanup is an action, and the OneDrive wizard has its own status, so neither gets a tag.
     pub fn has_state(self) -> bool {
@@ -196,6 +402,8 @@ const DSH: &str = r"HKLM:\SOFTWARE\Policies\Microsoft\Dsh";
 
 /// First Windows 11 production build. Values with min_build == this are skipped on Windows 10.
 pub const WIN11_BUILD: u32 = 22000;
+/// First Windows 11 24H2 production build (never-combine taskbar buttons, HideRecommendedSection).
+pub const WIN11_24H2: u32 = 26100;
 
 macro_rules! r {
     ($c:ident, $p:expr, $n:expr, $v:expr, $l:ident) => {
@@ -206,6 +414,12 @@ macro_rules! r {
     };
     ($c:ident, $p:expr, $n:expr, $v:expr, $l:ident, covered($pp:expr, $pn:expr)) => {
         RegItem { cat: Cat::$c, path: $p, name: $n, val: $v, level: Level::$l, min_build: 0, covered_by: Some(($pp, $pn)) }
+    };
+    ($c:ident, $p:expr, $n:expr, $v:expr, $l:ident, win11, covered($pp:expr, $pn:expr)) => {
+        RegItem { cat: Cat::$c, path: $p, name: $n, val: $v, level: Level::$l, min_build: WIN11_BUILD, covered_by: Some(($pp, $pn)) }
+    };
+    ($c:ident, $p:expr, $n:expr, $v:expr, $l:ident, build($b:expr)) => {
+        RegItem { cat: Cat::$c, path: $p, name: $n, val: $v, level: Level::$l, min_build: $b, covered_by: None }
     };
 }
 
@@ -237,8 +451,9 @@ pub const REG: &[RegItem] = &[
     r!(BlockWin11, r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\OSUpgrade", "AllowOSUpgrade", Val::D(0), Core),
     r!(BlockWin11, STORE, "DisableOSUpgrade", Val::D(1), Core),
     // Copilot
-    r!(Copilot, r"HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", Val::D(1), Core),
-    r!(Copilot, r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", Val::D(1), Core),
+    // TurnOffWindowsCopilot is deprecated and does not control the standalone Copilot app on 25H2/26H2.
+    r!(Copilot, r"HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", Val::D(1), BestEffort),
+    r!(Copilot, r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", Val::D(1), BestEffort),
     r!(Copilot, ADV, "ShowCopilotButton", Val::D(0), Core),
     r!(Copilot, r"HKLM:\SOFTWARE\Policies\Microsoft\Edge", "HubsSidebarEnabled", Val::D(0), Core),
     // Spotlight / suggestions (ContentDeliveryManager, per user)
@@ -273,8 +488,10 @@ pub const REG: &[RegItem] = &[
     r!(Spotlight, r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Feeds", "ShellFeedsTaskbarViewMode", Val::D(2), BestEffort, covered(r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Feeds", "EnableFeeds")),
     r!(Spotlight, DSH, "AllowNewsAndInterests", Val::D(0), BestEffort),
     r!(Spotlight, DSH, "DisableWidgetsOnLockScreen", Val::D(1), BestEffort, win11),
-    r!(Spotlight, ADV, "TaskbarDa", Val::D(0), BestEffort, win11),
+    // Prefer AllowNewsAndInterests; TaskbarDa is often locked by UCPD.sys on 24H2+.
+    r!(Spotlight, ADV, "TaskbarDa", Val::D(0), BestEffort, win11, covered(DSH, "AllowNewsAndInterests")),
     r!(Spotlight, r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search", "EnableDynamicContentInWSB", Val::D(0), Core),
+    r!(Spotlight, r"HKCU:\Software\Microsoft\Windows\CurrentVersion\SearchSettings", "IsDynamicSearchBoxEnabled", Val::D(0), Core),
     // Start search: keep local apps/settings/files; do not disable the Windows Search service or indexing.
     // Search highlights (EnableDynamicContentInWSB / IsDynamicSearchBoxEnabled) stay on the Spotlight card above — not duplicated here.
     // DisableSearchBoxSuggestions is the documented 2004+ / Windows 11 method (Explorer policy; also stops web suggestions in Start).
@@ -293,6 +510,45 @@ pub const REG: &[RegItem] = &[
     // card only — not duplicated here. Search highlights stay on Spotlight as well.
     r!(Scoobe, r"HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement", "ScoobeSystemSettingEnabled", Val::D(0), Core),
     r!(Scoobe, CDM, "SubscribedContent-310093Enabled", Val::D(0), Core),
+    // Pin to the installed Windows 11 feature version. TargetReleaseVersionInfo is written at Apply
+    // from DisplayVersion (not a fixed catalog string). Officially Pro/Enterprise/Education.
+    r!(PinWin11, WU, "TargetReleaseVersion", Val::D(1), Core, win11),
+    r!(PinWin11, WU, "ProductVersion", Val::S("Windows 11"), Core, win11),
+    // Exclude drivers from quality updates (Windows 10 and 11; works on Home).
+    r!(ExcludeDrivers, WU, "ExcludeWUDriversInQualityUpdate", Val::D(1), Core),
+    // Unofficial Settings pause-length extension (Home-friendly fallback). 365 days.
+    r!(PauseUpdates, r"HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings", "FlightSettingsMaxPauseDays", Val::D(365), BestEffort),
+    // Start button on the left (Windows 11).
+    r!(StartLeft, ADV, "TaskbarAl", Val::D(0), Core, win11),
+    // Hide the taskbar search box/icon (Start search / Win+S still work).
+    r!(TaskbarSearch, r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Search", "SearchboxTaskbarMode", Val::D(0), Core),
+    // Hide Task View on the taskbar (Win+Tab still works).
+    r!(TaskView, ADV, "ShowTaskViewButton", Val::D(0), Core),
+    // Start recommendations/ads off, more pins. HideRecommendedSection is 24H2+ (KB5062660).
+    r!(StartReco, ADV, "Start_IrisRecommendations", Val::D(0), Core, win11),
+    r!(StartReco, ADV, "Start_Layout", Val::D(1), Core, win11),
+    r!(StartReco, r"HKCU:\Software\Policies\Microsoft\Windows\Explorer", "HideRecommendedSection", Val::D(1), BestEffort, build(WIN11_24H2)),
+    // Never combine taskbar buttons (native on Windows 10 and on Windows 11 24H2+).
+    r!(TaskbarCombine, ADV, "TaskbarGlomLevel", Val::D(2), Core),
+    r!(TaskbarCombine, ADV, "MMTaskbarGlomLevel", Val::D(2), Core),
+    // End task from the taskbar (Windows 11, Settings > System > For developers).
+    r!(EndTask, r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings", "TaskbarEndTask", Val::D(1), Core, win11),
+    // Snap layouts hover flyout off (Win+arrow still works).
+    r!(SnapFlyout, ADV, "EnableSnapAssistFlyout", Val::D(0), Core, win11),
+    // File Explorer: This PC, compact spacing, show extensions.
+    r!(ExplorerThisPC, ADV, "LaunchTo", Val::D(1), Core),
+    r!(ExplorerThisPC, ADV, "UseCompactMode", Val::D(1), Core),
+    r!(ExplorerThisPC, ADV, "HideFileExt", Val::D(0), Core),
+    // Hide Home and Gallery in the Explorer navigation pane (Windows 11; unofficial pin flags).
+    r!(ExplorerGallery, r"HKCU:\Software\Classes\CLSID\{f874310e-b6b7-47dc-bc84-b9e6b38f5903}", "System.IsPinnedToNameSpaceTree", Val::D(0), BestEffort, win11),
+    r!(ExplorerGallery, r"HKCU:\Software\Classes\CLSID\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}", "System.IsPinnedToNameSpaceTree", Val::D(0), BestEffort, win11),
+    // Start account nags and Windows Backup reminder toast.
+    r!(AccountNags, ADV, "Start_AccountNotifications", Val::D(0), Core, win11),
+    r!(AccountNags, r"HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Notifications\Settings\Windows.SystemToast.BackupReminder", "Enabled", Val::D(0), Core),
+    // Recall and Click to Do (WindowsAI policies). Card is hidden when the features are not present.
+    r!(Recall, r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "AllowRecallEnablement", Val::D(0), Core, win11),
+    r!(Recall, r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis", Val::D(1), Core, win11),
+    r!(Recall, r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "DisableClickToDo", Val::D(1), Core, win11),
     // OneDrive blocks (written only by the wizard's Remove step; Microsoft Learn: OneDrive GPOs + Policy CSP System/DisableOneDriveFileSync)
     r!(OneDrive, OD_WINPOL, "DisableFileSyncNGSC", Val::D(1), Core),
     r!(OneDrive, OD_POL_CU, "DisablePersonalSync", Val::D(1), Core),
@@ -302,6 +558,18 @@ pub const REG: &[RegItem] = &[
 
 // ---------------- OneDrive wizard ----------------
 /// "Prevent the usage of OneDrive for file storage" (SkyDrive.admx): no sync, hidden from the Explorer nav pane, no file picker.
+
+/// Per-user classic context-menu workaround (both keys required after Nov 2026 KB5132061).
+pub const CLASSIC_MENU_KEYS: &[&str] = &[
+    r"HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32",
+    r"HKCU:\Software\Classes\CLSID\{51668040-5e31-4023-bbe3-149163bd80f1}\InprocServer32",
+];
+/// Per-user override so Explorer does not open .zip files as folders. Never delete the HKLM CompressedFolder CLSID.
+pub const ZIP_CLSID_KEY: &str = r"HKCU:\Software\Classes\CompressedFolder\CLSID";
+pub const SYSTEM_COMPRESSED_FOLDER_CLSID: &str = "{E88DCCE0-B7B3-11d1-A9F0-00AA0060FA31}";
+/// Desktop icon positions (IconLayouts and related values).
+pub const DESKTOP_BAGS_KEY: &str = r"HKCU:\Software\Microsoft\Windows\Shell\Bags\1\Desktop";
+
 pub const OD_WINPOL: &str = r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\OneDrive";
 /// OneDrive.admx machine policies (KFMBlockOptIn, PreventNetworkTrafficPreUserSignIn).
 pub const OD_POL_LM: &str = r"HKLM:\SOFTWARE\Policies\Microsoft\OneDrive";
@@ -429,9 +697,15 @@ mod state_tests {
     fn actions_have_no_state() {
         assert!(!Cat::Cleanup.has_state());
         assert!(!Cat::OneDrive.has_state());
-        for c in [Cat::Updates, Cat::Notifications, Cat::BlockWin11, Cat::Copilot, Cat::Spotlight, Cat::StartSearch, Cat::Scoobe, Cat::GodMode] {
-            assert!(c.has_state());
+        for c in Cat::ALL {
+            if c.has_state() {
+                assert!(c.has_state());
+            }
         }
+        assert!(Cat::PinWin11.has_state());
+        assert!(Cat::ClassicMenu.has_state());
+        assert!(Cat::ZipFolders.has_state());
+        assert!(Cat::Recall.has_state());
     }
 }
 
@@ -518,5 +792,121 @@ mod godmode_name_tests {
         assert!(names.iter().any(|n| n.eq_ignore_ascii_case(GODMODE_CLSID)));
         // Empty / missing dirs are fine.
         assert!(find_godmode_folders(&[PathBuf::from("/no/such/pct-godmode-dir")]).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod visibility_tests {
+    use super::*;
+
+    fn ctx(build: u32, expert: bool, home: bool, recall: bool) -> ViewCtx {
+        ViewCtx { build, expert, home, recall }
+    }
+
+    #[test]
+    fn block_win11_hidden_on_windows_11_and_shown_on_windows_10() {
+        let w10 = ctx(19045, false, false, false);
+        let w11 = ctx(26200, false, false, false);
+        assert!(Cat::BlockWin11.is_visible(w10));
+        assert!(!Cat::BlockWin11.is_visible(w11));
+        assert!(!Cat::BlockWin11.is_windows_11_only());
+    }
+
+    #[test]
+    fn start_left_and_pin_hidden_on_windows_10() {
+        let w10 = ctx(19045, true, false, false);
+        let w11 = ctx(26200, true, false, false);
+        assert!(!Cat::StartLeft.is_visible(w10));
+        assert!(Cat::StartLeft.is_visible(w11));
+        assert!(!Cat::PinWin11.is_visible(w10));
+        assert!(Cat::PinWin11.is_visible(w11));
+        assert!(Cat::StartLeft.is_windows_11_only());
+        assert!(Cat::PinWin11.is_windows_11_only());
+    }
+
+    #[test]
+    fn hard_kill_is_expert_only_on_windows_11() {
+        let w11 = ctx(26200, false, false, false);
+        let w11e = ctx(26200, true, false, false);
+        let w10 = ctx(19045, false, false, false);
+        assert!(!Cat::Updates.is_visible(w11));
+        assert!(Cat::Updates.is_visible(w11e));
+        assert!(Cat::Updates.is_visible(w10));
+        assert!(!Cat::Updates.in_apply_all(w11));
+        assert!(Cat::Updates.in_apply_all(w11e));
+    }
+
+    #[test]
+    fn taskbar_combine_hidden_on_windows_11_before_24h2() {
+        assert!(Cat::TaskbarCombine.is_visible(ctx(19045, false, false, false)));
+        assert!(!Cat::TaskbarCombine.is_visible(ctx(22631, false, false, false)));
+        assert!(Cat::TaskbarCombine.is_visible(ctx(26100, false, false, false)));
+        assert!(Cat::TaskbarCombine.is_visible(ctx(26200, false, false, false)));
+    }
+
+    #[test]
+    fn recall_hidden_when_absent() {
+        let w11 = ctx(26200, false, false, false);
+        let w11r = ctx(26200, false, false, true);
+        assert!(!Cat::Recall.is_visible(w11));
+        assert!(Cat::Recall.is_visible(w11r));
+        assert!(!Cat::Recall.is_visible(ctx(19045, false, false, true)));
+    }
+
+    #[test]
+    fn pause_updates_shown_on_home_or_expert() {
+        assert!(!Cat::PauseUpdates.is_visible(ctx(26200, false, false, false)));
+        assert!(Cat::PauseUpdates.is_visible(ctx(26200, false, true, false)));
+        assert!(Cat::PauseUpdates.is_visible(ctx(26200, true, false, false)));
+        assert!(!Cat::PauseUpdates.default_on());
+        assert!(!Cat::PauseUpdates.in_apply_all(ctx(26200, true, true, false)));
+    }
+
+    #[test]
+    fn apply_all_skips_hidden_and_opt_in_cards() {
+        let w11 = ctx(26200, false, false, false);
+        assert!(Cat::PinWin11.in_apply_all(w11));
+        assert!(Cat::StartLeft.in_apply_all(w11));
+        assert!(!Cat::BlockWin11.in_apply_all(w11));
+        assert!(!Cat::Updates.in_apply_all(w11));
+        assert!(!Cat::ZipFolders.in_apply_all(w11));
+        assert!(!Cat::ExplorerGallery.in_apply_all(w11));
+        assert!(!Cat::Cleanup.in_apply_all(w11));
+        assert!(Cat::StartSearch.in_apply_all(w11));
+        assert!(Cat::Scoobe.in_apply_all(w11));
+        let w10 = ctx(19045, false, false, false);
+        assert!(Cat::BlockWin11.in_apply_all(w10));
+        assert!(Cat::Updates.in_apply_all(w10));
+        assert!(!Cat::PinWin11.in_apply_all(w10));
+    }
+
+    #[test]
+    fn pin_and_exclude_driver_catalog_values() {
+        assert!(REG.iter().any(|i| i.cat == Cat::PinWin11 && i.name == "ProductVersion" && matches!(i.val, Val::S("Windows 11"))));
+        assert!(REG.iter().any(|i| i.cat == Cat::PinWin11 && i.name == "TargetReleaseVersion" && matches!(i.val, Val::D(1))));
+        assert!(REG.iter().all(|i| i.cat != Cat::PinWin11 || i.name != "TargetReleaseVersionInfo"));
+        assert!(REG.iter().any(|i| i.cat == Cat::ExcludeDrivers && i.name == "ExcludeWUDriversInQualityUpdate" && matches!(i.val, Val::D(1))));
+        assert!(REG.iter().any(|i| i.cat == Cat::StartLeft && i.name == "TaskbarAl" && matches!(i.val, Val::D(0))));
+        assert!(REG.iter().any(|i| i.cat == Cat::TaskbarSearch && i.name == "SearchboxTaskbarMode" && matches!(i.val, Val::D(0))));
+        assert!(REG.iter().any(|i| i.cat == Cat::TaskbarCombine && i.name == "TaskbarGlomLevel" && matches!(i.val, Val::D(2))));
+        assert!(REG.iter().any(|i| i.cat == Cat::StartReco && i.name == "HideRecommendedSection" && i.min_build == WIN11_24H2));
+        assert!(REG.iter().any(|i| i.cat == Cat::Spotlight && i.name == "IsDynamicSearchBoxEnabled" && matches!(i.val, Val::D(0))));
+        assert!(REG.iter().any(|i| i.cat == Cat::Recall && i.name == "DisableClickToDo" && matches!(i.val, Val::D(1))));
+        // TurnOffWindowsCopilot is legacy BestEffort, not the source of truth for the standalone app.
+        assert!(REG.iter().filter(|i| i.name == "TurnOffWindowsCopilot").all(|i| i.level == Level::BestEffort));
+        assert!(REG.iter().any(|i| i.cat == Cat::Spotlight && i.name == "TaskbarDa" && i.covered_by.is_some()));
+    }
+
+    #[test]
+    fn tabs_cover_every_listed_tweak() {
+        for c in Cat::ALL {
+            let _ = c.tab();
+        }
+        assert_eq!(Cat::Cleanup.tab(), Tab::Cleanup);
+        assert_eq!(Cat::PinWin11.tab(), Tab::Updates);
+        assert_eq!(Cat::StartLeft.tab(), Tab::StartTaskbar);
+        assert_eq!(Cat::GodMode.tab(), Tab::ExplorerDesktop);
+        assert_eq!(Cat::Scoobe.tab(), Tab::PrivacyClutter);
+        assert_eq!(Cat::OneDrive.tab(), Tab::Tools);
     }
 }

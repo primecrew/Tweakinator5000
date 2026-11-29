@@ -653,3 +653,253 @@ pub fn restore_key(path: &str, sddl: &str) -> Result<(), String> {
     enable_owner_privileges()?;
     sec::set_sddl(&hklm_sub(path), sddl, sec::OGD)
 }
+
+pub fn display_version() -> String {
+    let p = r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+    reg_get(p, "DisplayVersion").as_text().unwrap_or_default()
+}
+
+pub fn edition_id() -> String {
+    let p = r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+    reg_get(p, "EditionID").as_text().unwrap_or_default()
+}
+
+/// Home SKUs (Core, CoreN, CoreSingleLanguage, CoreCountrySpecific, and "Home" / "HomeN" if seen).
+pub fn is_home_edition() -> bool {
+    matches!(
+        edition_id().to_ascii_lowercase().as_str(),
+        "core" | "coren" | "home" | "homen" | "coresinglelanguage" | "corecountryspecific"
+    )
+}
+
+pub fn local_app_data() -> std::path::PathBuf {
+    if let Some(p) = std::env::var_os("LOCALAPPDATA") {
+        return std::path::PathBuf::from(p);
+    }
+    dirs::data_local_dir().unwrap_or_else(|| {
+        let home = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from(r"C:\Users\Public"));
+        home.join("AppData").join("Local")
+    })
+}
+
+/// Per-user app data for this program (desktop-layout snapshots, etc.). No machine-wide personal names.
+pub fn app_data_dir() -> std::path::PathBuf {
+    local_app_data().join("PrimeCrew").join("Tweakinator5000")
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DisplaySetup {
+    pub width: i32,
+    pub height: i32,
+    pub monitors: i32,
+}
+
+impl DisplaySetup {
+    pub fn label(&self) -> String {
+        format!("{}×{} ({} monitor{})", self.width, self.height, self.monitors, if self.monitors == 1 { "" } else { "s" })
+    }
+}
+
+pub fn display_setup() -> DisplaySetup {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CMONITORS, SM_CXSCREEN, SM_CYSCREEN};
+    unsafe {
+        DisplaySetup {
+            width: GetSystemMetrics(SM_CXSCREEN),
+            height: GetSystemMetrics(SM_CYSCREEN),
+            monitors: GetSystemMetrics(SM_CMONITORS),
+        }
+    }
+}
+
+/// Best-effort: Recall.exe / ClickToDo.exe, or a SystemApps package folder whose name mentions them.
+pub fn recall_present() -> bool {
+    if !is_windows_11() {
+        return false;
+    }
+    let root = expand_env(r"%SystemRoot%");
+    for name in ["Recall.exe", "ClickToDo.exe"] {
+        if std::path::Path::new(&format!(r"{root}\System32\{name}")).is_file() {
+            return true;
+        }
+    }
+    if let Ok(rd) = std::fs::read_dir(format!(r"{root}\SystemApps")) {
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().to_ascii_lowercase();
+            if n.contains("recall") || n.contains("clicktodo") || n.contains("click2do") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Another archive program is registered so this user can still open .zip files if Explorer folders are turned off.
+/// Returns a short name (for example "7-Zip") when one is found.
+pub fn archive_app_registered() -> Option<String> {
+    const APPS: &[(&str, &str)] = &[
+        ("7-Zip", "7-Zip"),
+        ("7-Zip.7z", "7-Zip"),
+        ("NanaZip", "NanaZip"),
+        ("NanaZip.Archive", "NanaZip"),
+        ("WinRAR", "WinRAR"),
+        ("WinRAR.ZIP", "WinRAR"),
+        ("PeaZip", "PeaZip"),
+        ("Bandizip", "Bandizip"),
+        ("WinZip", "WinZip"),
+        ("Applications\\7zFM.exe", "7-Zip"),
+        ("Applications\\NanaZip.exe", "NanaZip"),
+        ("Applications\\WinRAR.exe", "WinRAR"),
+        ("Applications\\peazip.exe", "PeaZip"),
+        ("Applications\\Bandizip.exe", "Bandizip"),
+    ];
+    let roots = [
+        r"HKCU:\Software\Classes",
+        r"HKLM:\SOFTWARE\Classes",
+        r"HKCU:\Software\Classes\Applications",
+        r"HKLM:\SOFTWARE\Classes\Applications",
+    ];
+    for (key, label) in APPS {
+        for root in roots {
+            if key_exists(&format!(r"{root}\{key}")) {
+                return Some((*label).into());
+            }
+        }
+        // Uninstall display names
+        for un in [
+            r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+            r"HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+            r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall",
+        ] {
+            for sub in reg_subkeys(un) {
+                let p = format!(r"{un}\{sub}");
+                if let Some(dn) = reg_get(&p, "DisplayName").as_text() {
+                    if dn.to_ascii_lowercase().contains(&label.to_ascii_lowercase()) {
+                        return Some(label.to_string());
+                    }
+                }
+            }
+        }
+    }
+    // .zip OpenWithProgids / default
+    for root in [r"HKCU:\Software\Classes\.zip", r"HKLM:\SOFTWARE\Classes\.zip"] {
+        if let Some(prog) = reg_get(root, "").as_text() {
+            let low = prog.to_ascii_lowercase();
+            if !low.is_empty() && !low.contains("compressedfolder") {
+                return Some(prog);
+            }
+        }
+        for name in reg_value_names(root) {
+            let low = name.to_ascii_lowercase();
+            if low.contains("7-zip") || low.contains("7zip") { return Some("7-Zip".into()); }
+            if low.contains("nanazip") { return Some("NanaZip".into()); }
+            if low.contains("winrar") { return Some("WinRAR".into()); }
+            if low.contains("peazip") { return Some("PeaZip".into()); }
+            if low.contains("bandizip") { return Some("Bandizip".into()); }
+        }
+        let ow = format!(r"{root}\OpenWithProgids");
+        for name in reg_value_names(&ow) {
+            let low = name.to_ascii_lowercase();
+            if low.contains("compressedfolder") { continue; }
+            if !low.is_empty() {
+                return Some(name);
+            }
+        }
+    }
+    None
+}
+
+/// Best-effort Explorer restart. If this process is elevated, Explorer may come back elevated; the caller should say so.
+pub fn restart_explorer() -> Result<(), String> {
+    let _ = run("taskkill.exe", &["/F", "/IM", "explorer.exe"]);
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    // Prefer an unelevated restart so the shell does not come back with a full admin token.
+    if shell_open_unelevated(r"C:\Windows\explorer.exe") {
+        return Ok(());
+    }
+    match Command::new("explorer.exe").spawn() {
+        Ok(_) => Ok(()),
+        Err(e) => Err(format!("could not start Explorer again ({e}). Start it from the Task Manager, or sign out.")),
+    }
+}
+
+pub fn folder_is_writable(dir: &std::path::Path) -> bool {
+    let t = dir.join(".tweakinator-write-test");
+    match std::fs::write(&t, b"ok") {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&t);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct RawVal {
+    pub name: String,
+    pub kind: String,
+    pub bytes: Vec<u8>,
+}
+
+fn vtype_name(t: winreg::enums::RegType) -> String {
+    match t {
+        REG_SZ => "String".into(),
+        REG_EXPAND_SZ => "ExpandString".into(),
+        REG_DWORD => "DWord".into(),
+        REG_QWORD => "QWord".into(),
+        REG_MULTI_SZ => "MultiString".into(),
+        REG_BINARY => "Binary".into(),
+        other => format!("{other:?}"),
+    }
+}
+
+fn vtype_from_name(k: &str) -> Option<winreg::enums::RegType> {
+    Some(match k {
+        "String" => REG_SZ,
+        "ExpandString" => REG_EXPAND_SZ,
+        "DWord" => REG_DWORD,
+        "QWord" => REG_QWORD,
+        "MultiString" => REG_MULTI_SZ,
+        "Binary" => REG_BINARY,
+        _ => return None,
+    })
+}
+
+/// Every value under a key, including the default (empty name), with raw bytes so binary values can be saved.
+pub fn reg_enum_raw(path: &str) -> Vec<RawVal> {
+    let (hive, sub) = split(path);
+    let Ok(k) = hive.open_subkey_with_flags(&sub, KEY_READ) else { return vec![] };
+    let mut out = vec![];
+    // Default value is not always in enum_values; read it explicitly.
+    if let Ok(v) = k.get_raw_value("") {
+        out.push(RawVal { name: String::new(), kind: vtype_name(v.vtype), bytes: v.bytes });
+    }
+    if let Ok(values) = k.enum_values().collect::<Result<Vec<_>, _>>() {
+        for (name, v) in values {
+            if name.is_empty() {
+                continue;
+            }
+            out.push(RawVal { name, kind: vtype_name(v.vtype), bytes: v.bytes });
+        }
+    }
+    out
+}
+
+pub fn reg_set_raw(path: &str, name: &str, kind: &str, bytes: &[u8]) -> Result<(), String> {
+    let vtype = vtype_from_name(kind).ok_or_else(|| format!("unsupported registry type {kind}"))?;
+    let (hive, sub) = split(path);
+    let (k, _) = hive.create_subkey(&sub).map_err(|e| e.to_string())?;
+    k.set_raw_value(name, &RegValue { vtype, bytes: bytes.to_vec() }).map_err(|e| e.to_string())
+}
+
+/// Open a URL in the default browser (unelevated when possible).
+pub fn open_url(url: &str) -> bool {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let w = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let verb = w("open");
+    let file = w(url);
+    let r = unsafe {
+        ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL)
+    };
+    (r as isize) > 32
+}

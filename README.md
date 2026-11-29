@@ -1,20 +1,22 @@
 # PrimeCrew Tweakinator 5000
 
-PrimeCrew Tweakinator 5000 is a small Windows 10 utility from **PrimeCrew Software**. It lets you apply a handful of conservative tweaks — nothing changes until you confirm, and you can **Verify** or **Revert** anytime.
+PrimeCrew Tweakinator 5000 is a small Windows 10 and Windows 11 utility from **PrimeCrew Software**. It lets you apply a handful of conservative tweaks — nothing changes until you confirm, and you can **Verify** or **Revert** anytime.
 
 ![PrimeCrew Tweakinator 5000, with the menu bar and circled question-mark tips](docs/screenshots/01-main-menu-bar.png)
 
 ## Download
 
-Get the latest files from the **[Releases page](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/latest)** (no GitHub account needed). The current release is **v1.5.8**.
+Get the latest files from the **[Releases page](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/latest)** (no GitHub account needed). The current release is **v1.6.0**.
 
-- **Installer version (recommended)** — [PrimeCrewTweakinator5000-v1.5.8-setup.exe](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/download/v1.5.8/PrimeCrewTweakinator5000-v1.5.8-setup.exe)  
+- **Installer version (recommended)** — [PrimeCrewTweakinator5000-v1.6.0-setup.exe](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/download/v1.6.0/PrimeCrewTweakinator5000-v1.6.0-setup.exe)  
   A normal setup. It adds a Start menu entry under PrimeCrew Software and appears in Add/Remove Programs.
 
-- **Portable version (no install) — [PrimeCrewTweakinator5000-v1.5.8-win64.zip](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/download/v1.5.8/PrimeCrewTweakinator5000-v1.5.8-win64.zip)**  
+- **Portable version (no install) — [PrimeCrewTweakinator5000-v1.6.0-win64.zip](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/download/v1.6.0/PrimeCrewTweakinator5000-v1.6.0-win64.zip)**  
   Unzip anywhere, run `PrimeCrewTweakinator5000.exe`. Nothing gets installed, and you can run it from a USB stick.
 
-**Requirements:** Windows 10 64-bit (aimed at Pro 22H2). The app asks for administrator permission (a UAC prompt) when you run it. The GUI needs a GPU/driver with OpenGL 2+ (normal on real hardware; may fail in a bare VM or some RDP sessions). No extra runtime. The app contains no network code and sends no telemetry.
+Each release also includes a `SHA256SUMS.txt` of the setup and the zip, which the in-app updater checks before installing an update.
+
+**Requirements:** Windows 10 or Windows 11, 64-bit (Windows 10 aimed at Pro 22H2). The app asks for administrator permission (a UAC prompt) when you run it. The GUI needs a GPU/driver with OpenGL 2+ (normal on real hardware; may fail in a bare VM or some RDP sessions). No extra runtime. The app sends no telemetry. An optional HTTPS check of GitHub Releases can look for a newer version of this app (on by default; turn it off under Options, or in Tweakinator.ini). The hard Windows Update kill does not block that check.
 
 The exe is unsigned, so Windows SmartScreen may say “Windows protected your PC.” Click **More info**, then **Run anyway**.
 
@@ -35,7 +37,7 @@ The installer says plainly what it is about to do. A **new installation** shows 
 
 ## What it is
 
-A portable, offline, admin-only GUI (Rust, eframe/egui) for a small set of Windows 10 tweaks, with the same actions available as PowerShell scripts. It is not a "tweaker" that silently writes dozens of undocumented keys. Each tweak is listed, confirmed, logged (old → new), and can be verified or reverted.
+A portable, admin-only GUI (Rust, eframe/egui) for a small set of Windows 10 and Windows 11 tweaks, with the same actions available as PowerShell scripts. The app sends no telemetry; an optional HTTPS check of GitHub Releases can look for a newer version. It is not a "tweaker" that silently writes dozens of undocumented keys. Each tweak is listed, confirmed, logged (old → new), and can be verified or reverted.
 
 ## What it does
 
@@ -280,9 +282,9 @@ Output: `app/target/x86_64-pc-windows-gnullvm/release/PrimeCrewTweakinator5000.e
 Release artifacts:
 
 ```
-PrimeCrewTweakinator5000-v1.5.8-setup.exe
-PrimeCrewTweakinator5000-v1.5.8-win64.zip
-PrimeCrewTweakinator5000-v1.5.8-SHA256SUMS.txt
+PrimeCrewTweakinator5000-v1.6.0-setup.exe
+PrimeCrewTweakinator5000-v1.6.0-win64.zip
+SHA256SUMS.txt
   PrimeCrewTweakinator5000/PrimeCrewTweakinator5000.exe
   PrimeCrewTweakinator5000/README.md
 ```

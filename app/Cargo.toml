@@ -1,9 +1,9 @@
 [package]
 name = "win10_tweaks"
-version = "1.5.8"
+version = "1.6.0"
 authors = ["PrimeCrew Software"]
 edition = "2021"
-description = "PrimeCrew Tweakinator 5000 - portable Windows 10 tweak toolkit (updates, Win11 block, Copilot, Spotlight, Start search, setup prompts, God Mode, WU cache cleanup, guided OneDrive removal, temp file cleanup)"
+description = "PrimeCrew Tweakinator 5000 - portable Windows 10 and Windows 11 tweak toolkit (updates, Win11 pin, desktop, Copilot, Spotlight, Start search, setup prompts, God Mode, cleanup, OneDrive wizard, desktop layouts)"
 license = "GPL-3.0-or-later"
 build = "build.rs"
 
@@ -15,6 +15,7 @@ path = "src/main.rs"
 eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "x11"] }
 serde_json = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"

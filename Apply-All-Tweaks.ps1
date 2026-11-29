@@ -30,6 +30,16 @@ param(
     [switch]$StartSearch,
     [switch]$Scoobe,
     [switch]$GodMode,
+    [switch]$PinWin11,
+    [switch]$StartLeft,
+    [switch]$TaskbarSearch,
+    [switch]$ClassicMenu,
+    [switch]$TaskView,
+    [switch]$StartReco,
+    [switch]$TaskbarCombine,
+    [switch]$ExplorerThisPC,
+    [switch]$AccountNags,
+    [switch]$Recall,
     [switch]$CleanSoftwareDistribution,
     [switch]$SkipCleanup,              # with "everything", skip the SoftwareDistribution cleanup
     [switch]$PolicyOnly,               # updates: policies only, keep services/tasks
@@ -60,9 +70,9 @@ $os = Get-OsSummary
 Write-TweakLog "OS: $($os.ProductName) | Edition $($os.EditionID) | $($os.DisplayVersion) | build $($os.Build)"
 Write-TweakLog 'SECURITY: Windows 10 is past end of support (Oct 14, 2025); blocking updates - including consumer ESU security patches (available through Oct 12, 2027) - leaves this PC exposed to unpatched vulnerabilities.' 'WARN'
 
-$picked = $Updates -or $Notifications -or $BlockWin11 -or $Copilot -or $Spotlight -or $StartSearch -or $Scoobe -or $GodMode -or $CleanSoftwareDistribution
+$picked = $Updates -or $Notifications -or $BlockWin11 -or $Copilot -or $Spotlight -or $StartSearch -or $Scoobe -or $GodMode -or $PinWin11 -or $StartLeft -or $TaskbarSearch -or $ClassicMenu -or $TaskView -or $StartReco -or $TaskbarCombine -or $ExplorerThisPC -or $AccountNags -or $Recall -or $CleanSoftwareDistribution
 if (-not $picked) {
-    $Updates = $Notifications = $BlockWin11 = $Copilot = $Spotlight = $StartSearch = $Scoobe = $GodMode = [switch]$true
+    $Updates = $Notifications = $BlockWin11 = $Copilot = $Spotlight = $StartSearch = $Scoobe = $GodMode = $PinWin11 = $StartLeft = $TaskbarSearch = $ClassicMenu = $TaskView = $StartReco = $TaskbarCombine = $ExplorerThisPC = $AccountNags = $Recall = [switch]$true
     $CleanSoftwareDistribution = [switch](-not ($SkipCleanup -or $Unattended))
 }
 
@@ -101,11 +111,21 @@ if ($Spotlight)     { Invoke-Child 'Disable-LockScreenSpotlight.ps1' }
 if ($StartSearch)   { Invoke-Child 'Disable-StartWebSearch.ps1' }
 if ($Scoobe)        { Invoke-Child 'Disable-ScoobePrompts.ps1' }
 if ($GodMode)       { Invoke-Child 'New-GodModeFolder.ps1' }
+if ($PinWin11)      { Invoke-Child 'Pin-Windows11Version.ps1' }
+if ($StartLeft)     { Invoke-Child 'Set-StartButtonLeft.ps1' }
+if ($TaskbarSearch) { Invoke-Child 'Hide-TaskbarSearch.ps1' }
+if ($ClassicMenu)   { Invoke-Child 'Set-ClassicContextMenu.ps1' }
+if ($TaskView)      { Invoke-Child 'Hide-TaskViewButton.ps1' }
+if ($StartReco)     { Invoke-Child 'Disable-StartRecommendations.ps1' }
+if ($TaskbarCombine){ Invoke-Child 'Set-NeverCombineTaskbar.ps1' }
+if ($ExplorerThisPC){ Invoke-Child 'Set-ExplorerThisPC.ps1' }
+if ($AccountNags)   { Invoke-Child 'Disable-AccountNags.ps1' }
+if ($Recall)        { Invoke-Child 'Disable-RecallClickToDo.ps1' }
 
 if ($RegisterReapplyTask) {
     $argLine = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`" -Unattended"
     if ($picked) {
-        foreach ($n in 'Updates','Notifications','BlockWin11','Copilot','Spotlight','StartSearch','Scoobe','GodMode') {
+        foreach ($n in 'Updates','Notifications','BlockWin11','PinWin11','Copilot','Spotlight','StartSearch','Scoobe','GodMode','StartLeft','TaskbarSearch','ClassicMenu','TaskView','StartReco','TaskbarCombine','ExplorerThisPC','AccountNags','Recall') {
             if (Get-Variable -Name $n -ValueOnly) { $argLine += " -$n" }
         }
     }

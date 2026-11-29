@@ -18,6 +18,22 @@ pub const KIT: &[(&str, &str)] = &[
     ("scripts/Disable-StartWebSearch.ps1", include_str!("../../scripts/Disable-StartWebSearch.ps1")),
     ("scripts/Disable-ScoobePrompts.ps1", include_str!("../../scripts/Disable-ScoobePrompts.ps1")),
     ("scripts/New-GodModeFolder.ps1", include_str!("../../scripts/New-GodModeFolder.ps1")),
+    ("scripts/Pin-Windows11Version.ps1", include_str!("../../scripts/Pin-Windows11Version.ps1")),
+    ("scripts/Exclude-WUDrivers.ps1", include_str!("../../scripts/Exclude-WUDrivers.ps1")),
+    ("scripts/Set-PauseUpdatesDays.ps1", include_str!("../../scripts/Set-PauseUpdatesDays.ps1")),
+    ("scripts/Set-StartButtonLeft.ps1", include_str!("../../scripts/Set-StartButtonLeft.ps1")),
+    ("scripts/Hide-TaskbarSearch.ps1", include_str!("../../scripts/Hide-TaskbarSearch.ps1")),
+    ("scripts/Set-ClassicContextMenu.ps1", include_str!("../../scripts/Set-ClassicContextMenu.ps1")),
+    ("scripts/Hide-TaskViewButton.ps1", include_str!("../../scripts/Hide-TaskViewButton.ps1")),
+    ("scripts/Disable-StartRecommendations.ps1", include_str!("../../scripts/Disable-StartRecommendations.ps1")),
+    ("scripts/Set-NeverCombineTaskbar.ps1", include_str!("../../scripts/Set-NeverCombineTaskbar.ps1")),
+    ("scripts/Enable-TaskbarEndTask.ps1", include_str!("../../scripts/Enable-TaskbarEndTask.ps1")),
+    ("scripts/Disable-SnapAssistFlyout.ps1", include_str!("../../scripts/Disable-SnapAssistFlyout.ps1")),
+    ("scripts/Set-ExplorerThisPC.ps1", include_str!("../../scripts/Set-ExplorerThisPC.ps1")),
+    ("scripts/Hide-ExplorerHomeGallery.ps1", include_str!("../../scripts/Hide-ExplorerHomeGallery.ps1")),
+    ("scripts/Disable-ZipFolders.ps1", include_str!("../../scripts/Disable-ZipFolders.ps1")),
+    ("scripts/Disable-AccountNags.ps1", include_str!("../../scripts/Disable-AccountNags.ps1")),
+    ("scripts/Disable-RecallClickToDo.ps1", include_str!("../../scripts/Disable-RecallClickToDo.ps1")),
     ("scripts/Clear-SoftwareDistribution.ps1", include_str!("../../scripts/Clear-SoftwareDistribution.ps1")),
     ("scripts/Set-UpdateWindow.ps1", include_str!("../../scripts/Set-UpdateWindow.ps1")),
     ("scripts/Remove-OneDrive.ps1", include_str!("../../scripts/Remove-OneDrive.ps1")),
@@ -118,6 +134,18 @@ if ($busy) { Write-Warning 'Reboot pending / servicing in progress - cleanup ski
             }
             Cat::StartSearch => s.push_str("Write-Host '[INFO] Sign out or restart Explorer to see the change in Start search. Local search of apps, settings and files is not turned off.'\n"),
             Cat::Scoobe => s.push_str("Write-Host '[INFO] The Let''s finish setting up your device prompt may already be on screen; it should stay away after a sign-out or the next time Windows would have shown it.'\n"),
+            Cat::PinWin11 => {
+                s.push_str("$dv=(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion' -Name DisplayVersion -EA SilentlyContinue).DisplayVersion; if($dv){ Set-Reg 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate' 'TargetReleaseVersionInfo' String $dv } else { Write-Warning 'DisplayVersion could not be read; pin not written' }\n");
+            }
+            Cat::ClassicMenu => {
+                s.push_str(r#"foreach($k in @('HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32','HKCU:\Software\Classes\CLSID\{51668040-5e31-4023-bbe3-149163bd80f1}\InprocServer32')){ if(-not (Test-Path -LiteralPath $k)){ New-Item -Path $k -Force | Out-Null }; New-ItemProperty -LiteralPath $k -Name '(default)' -PropertyType String -Value '' -Force | Out-Null; Write-Host "[SET] $k\(default) -> empty" }
+Write-Host '[INFO] Restart Explorer to see the classic menu. This may break after a Windows update.'
+"#);
+            }
+            Cat::ZipFolders => {
+                s.push_str(r#"$k='HKCU:\Software\Classes\CompressedFolder\CLSID'; if(-not (Test-Path -LiteralPath $k)){ New-Item -Path $k -Force | Out-Null }; New-ItemProperty -LiteralPath $k -Name '(default)' -PropertyType String -Value '' -Force | Out-Null; Write-Host "[SET] $k\(default) -> empty (system zip support is not deleted)"
+"#);
+            }
             Cat::GodMode => {
                 s.push_str(&format!(
                     "$clsid={};\n",
@@ -136,6 +164,9 @@ if($found.Count -gt 0){ foreach($f in $found){ Write-Host "[SKIP] already presen
             _ => {}
 
         }
+    }
+    if o.restart_explorer {
+        s.push_str("Write-Host '[INFO] Restarting Explorer...'; Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue; Start-Process explorer\n");
     }
     s.push_str("\nWrite-Host 'Done. Reboot to finish.'\n}\n");
     s

@@ -1,4 +1,4 @@
-//! PrimeCrew Tweakinator 5000 (Windows 10 tweaks) - portable, offline (no network code at all), admin-only GUI.
+//! PrimeCrew Tweakinator 5000 (Windows 10 tweaks) - portable, admin-only GUI. Optional HTTPS check of GitHub Releases for app updates (off switch in Tweakinator.ini).
 //! The UI also builds on Linux (with stubs) so screenshots can be taken under Xvfb.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -8,6 +8,8 @@ mod problem;
 mod psgen;
 mod tempclean;
 mod theme;
+mod update;
+mod deskicons;
 
 #[cfg(windows)]
 mod onedrive;
@@ -52,6 +54,7 @@ fn main() -> eframe::Result<()> {
             return Ok(());
         }
     }
+    crate::update::delete_stale_old_exe();
     let shot = screenshot_dir();
     let admin = sys::is_admin();
     // The manifest already requests admin; this is the runtime fallback (e.g. manifest stripped).
@@ -80,7 +83,7 @@ mod gui {
     use crate::problem::{self, Problem};
     use crate::help;
     use crate::theme::{self, Look, Prefs};
-    use crate::{psgen, sys};
+    use crate::{deskicons, psgen, sys, update};
     use eframe::egui::{self, RichText};
     use std::collections::HashMap;
     use std::sync::atomic::AtomicBool;
@@ -124,6 +127,11 @@ mod gui {
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum ShotPhase {
         Main,
+        TabStart,
+        TabExplorer,
+        TabPrivacy,
+        TabCleanup,
+        TabTools,
         Help,
         Tip,
         About,
@@ -198,6 +206,31 @@ mod gui {
         /// The check unticked this box (so it can tick it again if the tweak is later reverted).
         auto_off: [bool; Cat::ALL.len()],
         job: &'static str,
+        tab: Tab,
+        layout_name: String,
+        layouts: Vec<deskicons::Layout>,
+        /// Snapshot name waiting for a Restore confirm.
+        layout_restore: Option<String>,
+        upd: UpdateUi,
+        upd_rx: Option<Receiver<UpdateMsg>>,
+        upd_manual: bool,
+        pending_update: bool,
+    }
+
+    enum UpdateUi {
+        None,
+        Checking,
+        Available(update::Release),
+        Failed(String),
+        Current,
+        Blocked(update::Release),
+    }
+
+    enum UpdateMsg {
+        Outcome(update::CheckOutcome),
+        Installed,
+        Failed(String),
+        OpenPage,
     }
 
     const SHORT_NOTE: &str = "Blocking Windows Update also blocks security / ESU patches";
@@ -215,8 +248,7 @@ mod gui {
 
     impl App {
         pub fn new(cc: &eframe::CreationContext<'_>, admin: bool, shot_dir: Option<std::path::PathBuf>) -> Self {
-            let prefs_path = ops::root_dir().join("ui.json");
-            let prefs = Prefs::load(&prefs_path);
+            let (prefs, prefs_path) = Prefs::load_dir(&ops::root_dir());
             theme::install_fonts(&cc.egui_ctx);
             theme::apply(&cc.egui_ctx, &prefs);
             let mut a = App {
@@ -270,11 +302,21 @@ mod gui {
                 touched: [false; Cat::ALL.len()],
                 auto_off: [false; Cat::ALL.len()],
                 job: "",
+                tab: Tab::Updates,
+                layout_name: deskicons::default_name(),
+                layouts: deskicons::list(),
+                layout_restore: None,
+                upd: UpdateUi::None,
+                upd_rx: None,
+                upd_manual: false,
+                pending_update: false,
             };
-            a.sel[0] = false; // cleanup is opt-in
+            for (i, c) in Cat::ALL.iter().enumerate() {
+                a.sel[i] = c.default_on();
+            }
             a.push(Lvl::Info, format!("OS: {}", a.os));
             a.push(Lvl::Info, format!("Elevated: {}. State/logs: {}", admin, ops::root_dir().display()));
-            a.push(Lvl::Info, "Nothing changes until you confirm. Verify is read-only. This app makes no network connections.");
+            a.push(Lvl::Info, "Nothing changes until you confirm. Verify is read-only. This app sends no telemetry. An optional GitHub check can look for a newer version of this app.");
             if let Some((me, who)) = a.mismatch.clone() {
                 a.push(Lvl::Warn, format!("This app runs as {me}, but {who} is signed in to Windows. Per-user tweaks (HKCU, Desktop) and the OneDrive wizard would affect {me}, not {who}. The OneDrive wizard is locked; sign in as {who} with an admin account to use it."));
             }
@@ -317,9 +359,10 @@ mod gui {
             self.check_rx = Some(rx);
             self.check_started = Some(Instant::now());
             let admin = self.admin;
+            let view = self.view();
             let ctx = ctx.clone();
             std::thread::spawn(move || {
-                let _ = tx.send(ops::check_states(admin));
+                let _ = tx.send(ops::check_states(admin, view));
                 ctx.request_repaint();
             });
         }
@@ -442,9 +485,189 @@ mod gui {
             }
         }
 
-        fn selected(&self) -> Vec<Cat> {
-            Cat::ALL.iter().zip(self.sel.iter()).filter(|(_, s)| **s).map(|(c, _)| *c).collect()
+        fn view(&self) -> ViewCtx {
+            ViewCtx {
+                build: sys::os_build(),
+                expert: self.prefs.expert,
+                home: sys::is_home_edition(),
+                recall: sys::recall_present(),
+            }
         }
+
+        fn visible_now(&self) -> Vec<Cat> {
+            let ctx = self.view();
+            Cat::ALL.iter().copied().filter(|c| c.is_visible(ctx)).collect()
+        }
+
+        fn tab_cats(&self) -> Vec<(usize, Cat)> {
+            let ctx = self.view();
+            Cat::ALL
+                .iter()
+                .copied()
+                .enumerate()
+                .filter(|(_, c)| c.tab() == self.tab && c.is_visible(ctx))
+                .collect()
+        }
+
+        fn selected(&self) -> Vec<Cat> {
+            let ctx = self.view();
+            Cat::ALL.iter().zip(self.sel.iter()).filter(|(c, s)| **s && c.is_visible(ctx)).map(|(c, _)| *c).collect()
+        }
+
+        fn tc_busy(&self) -> bool {
+            self.tc_scan.lock().map(|g| g.is_some()).unwrap_or(false)
+                || self.tc_result.lock().map(|g| g.is_some() && self.job.starts_with("Clean")).unwrap_or(false)
+        }
+
+        fn update_blocked(&self) -> bool {
+            self.busy() || self.tc_busy()
+        }
+
+        fn start_update_check(&mut self, ctx: &egui::Context, manual: bool) {
+            if self.upd_rx.is_some() {
+                return;
+            }
+            self.upd_manual = manual;
+            self.upd = UpdateUi::Checking;
+            let (tx, rx) = channel();
+            self.upd_rx = Some(rx);
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(UpdateMsg::Outcome(update::check_now()));
+                ctx.request_repaint();
+            });
+        }
+
+        fn maybe_auto_update_check(&mut self, ctx: &egui::Context) {
+            if self.shot.is_some() {
+                return;
+            }
+            if !self.prefs.auto_check_updates {
+                return;
+            }
+            if self.prefs.last_update_check == update::today() {
+                return;
+            }
+            if matches!(self.upd, UpdateUi::Checking | UpdateUi::Available(_)) {
+                return;
+            }
+            self.start_update_check(ctx, false);
+        }
+
+        fn poll_update(&mut self, ctx: &egui::Context) {
+            let Some(rx) = &self.upd_rx else {
+                if self.pending_update && !self.update_blocked() {
+                    if let UpdateUi::Blocked(rel) = &self.upd {
+                        self.upd = UpdateUi::Available(rel.clone());
+                    }
+                    self.pending_update = false;
+                    self.begin_install_update(ctx);
+                }
+                return;
+            };
+            let mut got = None;
+            match rx.try_recv() {
+                Ok(m) => got = Some(m),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.upd_rx = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+            let Some(m) = got else { return };
+            self.upd_rx = None;
+            let manual = self.upd_manual;
+            match m {
+                UpdateMsg::Outcome(update::CheckOutcome::Newer(rel)) => {
+                    if !manual {
+                        let mut p = self.prefs.clone();
+                        p.last_update_check = update::today();
+                        self.set_prefs(ctx, p);
+                    }
+                    if rel.tag == self.prefs.skip_version || format!("v{}", rel.tag.trim_start_matches('v')) == self.prefs.skip_version {
+                        if manual {
+                            self.upd = UpdateUi::Available(rel);
+                        } else {
+                            self.upd = UpdateUi::None;
+                        }
+                    } else {
+                        self.upd = UpdateUi::Available(rel);
+                    }
+                }
+                UpdateMsg::Outcome(update::CheckOutcome::Current) => {
+                    if !manual {
+                        let mut p = self.prefs.clone();
+                        p.last_update_check = update::today();
+                        self.set_prefs(ctx, p);
+                        self.upd = UpdateUi::None;
+                    } else {
+                        self.upd = UpdateUi::Current;
+                    }
+                }
+                UpdateMsg::Outcome(update::CheckOutcome::Failed(e)) => {
+                    if !manual {
+                        let mut p = self.prefs.clone();
+                        p.last_update_check = update::today();
+                        self.set_prefs(ctx, p);
+                        self.upd = UpdateUi::None;
+                    } else {
+                        self.upd = UpdateUi::Failed(e);
+                    }
+                }
+                UpdateMsg::Installed => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                UpdateMsg::OpenPage => {
+                    let _ = sys::open_url(update::RELEASES_PAGE);
+                    self.push(Lvl::Info, format!("Opened {} (this folder is not writable, so the update was not applied here).", update::RELEASES_PAGE));
+                    self.upd = UpdateUi::None;
+                }
+                UpdateMsg::Failed(e) => {
+                    self.upd = UpdateUi::Failed(e);
+                }
+            }
+        }
+
+        fn begin_install_update(&mut self, ctx: &egui::Context) {
+            let UpdateUi::Available(rel) = &self.upd else { return };
+            if self.update_blocked() {
+                self.pending_update = true;
+                let rel = rel.clone();
+                self.upd = UpdateUi::Blocked(rel);
+                self.push(Lvl::Info, "An Apply or Clean temp files pass is still running. The update will start when it finishes.");
+                return;
+            }
+            let rel = rel.clone();
+            let installed = update::is_installed_copy();
+            let (tx, rx) = channel();
+            self.upd_rx = Some(rx);
+            self.upd = UpdateUi::Checking;
+            self.status = "Downloading update…".into();
+            let ctx2 = ctx.clone();
+            std::thread::spawn(move || {
+                let name = if installed { rel.setup_name() } else { rel.zip_name() };
+                match update::download_and_verify(&rel, &name) {
+                    Ok(path) => {
+                        if installed {
+                            match update::start_installer(&path) {
+                                Ok(()) => { let _ = tx.send(UpdateMsg::Installed); }
+                                Err(e) => { let _ = tx.send(UpdateMsg::Failed(e)); }
+                            }
+                        } else if !sys::folder_is_writable(std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_else(|| ".".into()).as_path()) {
+                            let _ = tx.send(UpdateMsg::OpenPage);
+                        } else {
+                            match update::apply_portable_zip(&path) {
+                                Ok(()) => { let _ = tx.send(UpdateMsg::Installed); }
+                                Err(e) if e == "writable" => { let _ = tx.send(UpdateMsg::OpenPage); }
+                                Err(e) => { let _ = tx.send(UpdateMsg::Failed(e)); }
+                            }
+                        }
+                    }
+                    Err(e) => { let _ = tx.send(UpdateMsg::Failed(e)); }
+                }
+                ctx2.request_repaint();
+            });
+        }
+
 
         fn set_prefs(&mut self, ctx: &egui::Context, p: Prefs) {
             if p != self.prefs {
@@ -455,7 +678,7 @@ mod gui {
         }
 
         fn shortcuts(&mut self, ctx: &egui::Context) {
-            let mut p = self.prefs;
+            let mut p = self.prefs.clone();
             ctx.input(|i| {
                 if i.key_pressed(egui::Key::F1) {
                     // handled below; flag via help::open so we don't need a second borrow
@@ -523,28 +746,36 @@ mod gui {
                         });
                         ui.menu_button("View", |ui| {
                             ui.menu_button("Theme", |ui| {
-                                let mut p = self.prefs;
+                                let mut p = self.prefs.clone();
                                 for l in Look::ALL {
                                     if ui.selectable_label(p.look == l, l.label()).clicked() {
                                         p.look = l;
-                                        self.set_prefs(ctx, p);
+                                        self.set_prefs(ctx, p.clone());
                                         ui.close_menu();
                                     }
                                 }
                             });
                         });
                         ui.menu_button("Options", |ui| {
-                            let mut p = self.prefs;
+                            let mut p = self.prefs.clone();
                             if ui.checkbox(&mut p.expert, "Expert mode").changed() {
-                                self.set_prefs(ctx, p);
+                                self.set_prefs(ctx, p.clone());
                             }
                             ui.label(egui::RichText::new("Off by default. Safety checks and confirmations stay on.").small().color(k.muted));
+                            if ui.checkbox(&mut p.auto_check_updates, "Automatically check for updates").changed() {
+                                self.set_prefs(ctx, p);
+                            }
+                            help::mark(ui, "At most once a day, the app checks GitHub Releases for a newer version. Nothing is installed until you click Update now. Off = no network use.", help::ID_UPDATER, self.prefs.expert);
                         });
                         ui.menu_button("Help", |ui| {
                             if ui.button("Help contents\tF1").clicked() {
                                 self.help_topic = help::ID_START;
                                 self.help_open = true;
                                 ui.close_menu();
+                            }
+                            if ui.button("Check for updates…").clicked() {
+                                ui.close_menu();
+                                self.start_update_check(ctx, true);
                             }
                             if ui.button("About PrimeCrew Tweakinator 5000…").clicked() {
                                 self.about_open = true;
@@ -585,11 +816,45 @@ mod gui {
             }
             match shot.phase {
                 ShotPhase::Main => {
+                    self.tab = Tab::Updates;
                     self.help_open = false;
                     self.about_open = false;
                     self.shot_tip = false;
                     self.confirm = None;
                     self.summary = None;
+                }
+                ShotPhase::TabStart => {
+                    self.tab = Tab::StartTaskbar;
+                    self.help_open = false;
+                    self.about_open = false;
+                    self.confirm = None;
+                    self.summary = None;
+                }
+                ShotPhase::TabExplorer => {
+                    self.tab = Tab::ExplorerDesktop;
+                    self.help_open = false;
+                    self.about_open = false;
+                    self.confirm = None;
+                }
+                ShotPhase::TabPrivacy => {
+                    self.tab = Tab::PrivacyClutter;
+                    self.help_open = false;
+                    self.about_open = false;
+                    self.confirm = None;
+                }
+                ShotPhase::TabCleanup => {
+                    self.tab = Tab::Cleanup;
+                    self.help_open = false;
+                    self.about_open = false;
+                    self.confirm = None;
+                    self.shot_tc_scroll = true;
+                }
+                ShotPhase::TabTools => {
+                    self.tab = Tab::Tools;
+                    self.layouts = deskicons::list();
+                    self.help_open = false;
+                    self.about_open = false;
+                    self.confirm = None;
                 }
                 ShotPhase::Help => {
                     self.help_open = true;
@@ -693,6 +958,11 @@ At line:1 char:1",
             if let Some(image) = got {
                 let name = match shot.phase {
                     ShotPhase::Main => "01-main-menu-bar.png",
+                    ShotPhase::TabStart => "17-tab-start-taskbar.png",
+                    ShotPhase::TabExplorer => "18-tab-explorer-desktop.png",
+                    ShotPhase::TabPrivacy => "19-tab-privacy-clutter.png",
+                    ShotPhase::TabCleanup => "20-tab-cleanup.png",
+                    ShotPhase::TabTools => "21-tab-tools.png",
                     ShotPhase::Help => "02-help-window.png",
                     ShotPhase::Tip => "03-help-tip.png",
                     ShotPhase::About => "04-about-popup.png",
@@ -710,8 +980,18 @@ At line:1 char:1",
                 } else {
                     eprintln!("wrote {}", path.display());
                 }
+                if shot.phase == ShotPhase::Main {
+                    let p16 = shot.dir.join("16-tab-updates.png");
+                    let _ = save_png(&p16, &image);
+                    eprintln!("wrote {}", p16.display());
+                }
                 shot.phase = match shot.phase {
-                    ShotPhase::Main => ShotPhase::Help,
+                    ShotPhase::Main => ShotPhase::TabStart,
+                    ShotPhase::TabStart => ShotPhase::TabExplorer,
+                    ShotPhase::TabExplorer => ShotPhase::TabPrivacy,
+                    ShotPhase::TabPrivacy => ShotPhase::TabCleanup,
+                    ShotPhase::TabCleanup => ShotPhase::TabTools,
+                    ShotPhase::TabTools => ShotPhase::Help,
                     ShotPhase::Help => ShotPhase::Tip,
                     ShotPhase::Tip => ShotPhase::About,
                     ShotPhase::About => ShotPhase::Preflight,
@@ -733,6 +1013,7 @@ At line:1 char:1",
             shot.frames = shot.frames.saturating_add(1);
             let need = match shot.phase {
                 ShotPhase::TempScan => 40,
+                ShotPhase::TabStart | ShotPhase::TabExplorer | ShotPhase::TabPrivacy | ShotPhase::TabCleanup | ShotPhase::TabTools => 18,
                 ShotPhase::Preflight | ShotPhase::ApplyAll | ShotPhase::Summary | ShotPhase::TempConfirm | ShotPhase::TempDone => 18,
                 _ => 10,
             };
@@ -802,6 +1083,22 @@ At line:1 char:1",
                     Cat::StartSearch => "turn off Bing and web results in Start search; local search of apps, settings and files stays on; sign out or restart Explorer to see the change".into(),
                     Cat::Scoobe => "turn off the Let's finish setting up your device (SCOOBE) prompts; related Spotlight suggestion values stay on that card".into(),
                     Cat::GodMode => format!("create {}\\{}", sys::desktop_dir().display(), GODMODE_NAME),
+                    Cat::PinWin11 => format!("pin feature updates to the installed DisplayVersion ({})", sys::display_version()),
+                    Cat::ExcludeDrivers => "ExcludeWUDriversInQualityUpdate=1 (quality updates will not include drivers)".into(),
+                    Cat::PauseUpdates => "FlightSettingsMaxPauseDays=365 (then use Pause in Settings)".into(),
+                    Cat::StartLeft => "TaskbarAl=0 (Start and taskbar icons on the left)".into(),
+                    Cat::TaskbarSearch => "SearchboxTaskbarMode=0 (hide the taskbar search box)".into(),
+                    Cat::ClassicMenu => "create two per-user InprocServer32 keys with an empty default (may break after a Windows update)".into(),
+                    Cat::TaskView => "ShowTaskViewButton=0".into(),
+                    Cat::StartReco => "Start_IrisRecommendations=0, Start_Layout=1, HideRecommendedSection=1 on 24H2+".into(),
+                    Cat::TaskbarCombine => "TaskbarGlomLevel=2 and MMTaskbarGlomLevel=2 (Never combine)".into(),
+                    Cat::EndTask => "TaskbarEndTask=1".into(),
+                    Cat::SnapFlyout => "EnableSnapAssistFlyout=0".into(),
+                    Cat::ExplorerThisPC => "LaunchTo=1, UseCompactMode=1, HideFileExt=0".into(),
+                    Cat::ExplorerGallery => "unpin Home and Gallery from the Explorer navigation pane".into(),
+                    Cat::ZipFolders => "per-user CompressedFolder CLSID override (system zip support is not deleted)".into(),
+                    Cat::AccountNags => "Start_AccountNotifications=0; Windows Backup reminder toast off".into(),
+                    Cat::Recall => "AllowRecallEnablement=0, DisableAIDataAnalysis=1, DisableClickToDo=1".into(),
                     _ => String::new(),
                 };
                 let mut line = format!("• {}", c.title());
@@ -882,9 +1179,9 @@ At line:1 char:1",
             }
 
             if pf.windows11 {
-                row(ui, k.warn, &format!("This PC is running Windows 11 (build {})", pf.build), "This toolkit is built for Windows 10. You can continue, but some settings differ, and Windows 11-only values are used only there.", help::ID_PREFLIGHT);
+                row(ui, k.ok, &format!("This is Windows 11 (build {})", pf.build), "Windows 11-only cards are shown; Windows 10-only cards (for example Block the Windows 11 upgrade) are hidden.", help::ID_PREFLIGHT);
             } else {
-                row(ui, k.ok, &format!("This is Windows 10 (build {})", pf.build), "This toolkit is built for Windows 10, especially 22H2.", help::ID_PREFLIGHT);
+                row(ui, k.ok, &format!("This is Windows 10 (build {})", pf.build), "Windows 11-only cards are hidden. This toolkit is aimed at Windows 10 22H2 and at Windows 11.", help::ID_PREFLIGHT);
             }
         }
 
@@ -896,7 +1193,6 @@ At line:1 char:1",
             if p.session_is_admin == Some(false) { n += 1; }
             if p.mismatch.is_some() { n += 1; }
             if !p.reboot_pending.is_empty() { n += 1; }
-            if p.windows11 { n += 1; }
             if !p.third_party_av.is_empty() { n += 1; }
             n
         }
@@ -907,7 +1203,7 @@ At line:1 char:1",
             let n = self.preflight_alert_count();
             if n == 0 {
                 ui.label(RichText::new("All checks look good.").strong().color(k.ok));
-                ui.add(egui::Label::new(RichText::new("Running as administrator on Windows 10, no pending reboot. Click Apply selected… to see the full check before anything is written.").small().color(k.muted)).wrap());
+                ui.add(egui::Label::new(RichText::new("Running as administrator, no pending reboot. Click Apply selected… to see the full check before anything is written.").small().color(k.muted)).wrap());
             } else {
                 ui.label(RichText::new(format!("{n} item(s) need your attention before you Apply.")).strong().color(k.warn));
                 if !p.elevated {
@@ -928,7 +1224,7 @@ At line:1 char:1",
                     ui.add(egui::Label::new(RichText::new(format!("• A reboot is pending: {}.", p.reboot_pending.join("; "))).color(k.warn)).wrap());
                 }
                 if p.windows11 {
-                    ui.add(egui::Label::new(RichText::new(format!("• This PC is running Windows 11 (build {}). This toolkit is built for Windows 10.", p.build)).color(k.warn)).wrap());
+                    ui.add(egui::Label::new(RichText::new(format!("• This is Windows 11 (build {}). Windows 11-only cards are shown.", p.build)).color(k.ok)).wrap());
                 }
                 if !p.third_party_av.is_empty() {
                     ui.add(egui::Label::new(RichText::new(format!("• Third-party antivirus detected ({}). It may block or quarantine this app — consider adding it to that product's allow list.", p.third_party_av.join(", "))).color(k.warn)).wrap());
@@ -1014,6 +1310,148 @@ At line:1 char:1",
             if close || !stay {
                 self.summary = None;
                 self.summary_open.clear();
+            }
+        }
+
+
+        fn deskicons_card(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, expert: bool, busy: bool) {
+            let k = theme::t();
+            theme::card(ui, "Desktop icon layout", |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(egui::Label::new(RichText::new("Save a snapshot of icon positions on the desktop (read-only). Restore writes it back and can restart Explorer. Snapshots are stored in this account's local app data.").color(k.muted)).wrap());
+                    help::mark(ui, "Save is read-only. Restore asks for confirmation. You get a warning if the screen resolution or monitor count has changed.", help::ID_DESKICONS, expert);
+                    help::link(ui, help::ID_DESKICONS);
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Name:");
+                    ui.add(egui::TextEdit::singleline(&mut self.layout_name).desired_width(260.0));
+                    if ui.add_enabled(!busy, egui::Button::new("Save layout")).clicked() {
+                        let name = if self.layout_name.trim().is_empty() { deskicons::default_name() } else { self.layout_name.trim().to_string() };
+                        match deskicons::save(&name) {
+                            Ok(l) => {
+                                self.push(Lvl::Set, format!("Desktop layout \"{}\" saved ({}).", l.name, l.setup_label()));
+                                self.layouts = deskicons::list();
+                                self.layout_name = deskicons::default_name();
+                            }
+                            Err(e) => self.push(Lvl::Error, format!("Could not save the desktop layout: {e}")),
+                        }
+                    }
+                });
+                if self.layouts.is_empty() {
+                    ui.label(RichText::new("No saved layouts yet.").color(k.muted));
+                } else {
+                    let layouts = self.layouts.clone();
+                    for l in layouts {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(format!("{}  •  {}  •  {}", l.name, l.saved_at, l.setup_label()));
+                            if ui.add_enabled(!busy, egui::Button::new("Restore…")).clicked() {
+                                self.layout_restore = Some(l.name.clone());
+                            }
+                        });
+                    }
+                }
+            });
+            if let Some(name) = self.layout_restore.clone() {
+                let differs = self.layouts.iter().find(|l| l.name == name).is_some_and(|l| l.resolution_differs());
+                egui::Window::new("Restore desktop icon layout")
+                    .collapsible(false)
+                    .resizable(false)
+                    .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                    .show(ctx, |ui| {
+                        ui.add(egui::Label::new(format!("Restore the snapshot \"{name}\"? This overwrites the current icon positions.")).wrap());
+                        if differs {
+                            ui.add(egui::Label::new(RichText::new("The current screen resolution or monitor count is different from when this snapshot was saved. The icons may not land where you expect.").color(k.warn)).wrap());
+                        }
+                        ui.horizontal(|ui| {
+                            if ui.button("Cancel").clicked() {
+                                self.layout_restore = None;
+                            }
+                            if ui.add(theme::primary_button("Restore and restart Explorer")).clicked() {
+                                match deskicons::restore(&name) {
+                                    Ok(_) => {
+                                        self.push(Lvl::Set, format!("Desktop layout \"{name}\" restored."));
+                                        match sys::restart_explorer() {
+                                            Ok(()) => self.push(Lvl::Set, "Explorer : running -> restarted so the icons can move."),
+                                            Err(e) => self.push(Lvl::Warn, format!("The layout was written, but Explorer could not be restarted ({e}). Sign out or restart Explorer yourself.")),
+                                        }
+                                    }
+                                    Err(e) => self.push(Lvl::Error, format!("Could not restore the desktop layout: {e}")),
+                                }
+                                self.layout_restore = None;
+                            }
+                        });
+                    });
+            }
+        }
+
+        fn update_banner(&mut self, ctx: &egui::Context) {
+            let k = theme::t();
+            let title_current = "You already have the latest version.";
+            match &self.upd {
+                UpdateUi::None | UpdateUi::Checking => {
+                    if matches!(self.upd, UpdateUi::Checking) {
+                        egui::TopBottomPanel::top("upd-check").show(ctx, |ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(RichText::new("Checking for updates…").color(k.muted));
+                            });
+                        });
+                    }
+                }
+                UpdateUi::Current => {
+                    egui::TopBottomPanel::top("upd-ok").show(ctx, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new(format!("{title_current} ({})", update::CURRENT_VERSION)).color(k.ok));
+                            if ui.small_button("Dismiss").clicked() {
+                                self.upd = UpdateUi::None;
+                            }
+                        });
+                    });
+                }
+                UpdateUi::Failed(e) => {
+                    let e = e.clone();
+                    egui::TopBottomPanel::top("upd-err").show(ctx, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.add(egui::Label::new(RichText::new(format!("Could not check for updates: {e}")).color(k.err)).wrap());
+                            if ui.small_button("Dismiss").clicked() {
+                                self.upd = UpdateUi::None;
+                            }
+                            help::link(ui, help::ID_UPDATER);
+                        });
+                    });
+                }
+                UpdateUi::Blocked(rel) => {
+                    let tag = rel.tag.clone();
+                    egui::TopBottomPanel::top("upd-block").show(ctx, |ui| {
+                        ui.add(egui::Label::new(RichText::new(format!("Update {tag} is ready and will start when the current Apply or Clean temp files pass finishes.")).color(k.warn)).wrap());
+                    });
+                }
+                UpdateUi::Available(rel) => {
+                    let tag = rel.tag.clone();
+                    let body = rel.body.clone();
+                    egui::TopBottomPanel::top("upd-avail").resizable(false).show(ctx, |ui| {
+                        ui.add(egui::Label::new(RichText::new(format!("Version {tag} is available (you have {}).", update::CURRENT_VERSION)).strong()).wrap());
+                        if !body.is_empty() {
+                            egui::ScrollArea::vertical().max_height(120.0).show(ui, |ui| {
+                                ui.add(egui::Label::new(RichText::new(&body).small().color(k.muted)).wrap());
+                            });
+                        }
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.add(theme::primary_button("Update now")).clicked() {
+                                self.begin_install_update(ctx);
+                            }
+                            if ui.button("Skip this version").clicked() {
+                                let mut p = self.prefs.clone();
+                                p.skip_version = tag.clone();
+                                self.set_prefs(ctx, p);
+                                self.upd = UpdateUi::None;
+                            }
+                            if ui.button("Later").clicked() {
+                                self.upd = UpdateUi::None;
+                            }
+                            help::link(ui, help::ID_UPDATER);
+                        });
+                    });
+                }
             }
         }
 
@@ -1190,7 +1628,7 @@ At line:1 char:1",
                             theme::pill(ui, "⚠ No updates = no security/ESU patches", k.pill_warn, SECURITY_NOTE);
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let mut p = self.prefs;
+                            let mut p = self.prefs.clone();
                             let r = ui.button("+").on_hover_text("Larger text (Ctrl +)");
                             if r.clicked() {
                                 p.scale = theme::step(p.scale, true);
@@ -1223,7 +1661,7 @@ At line:1 char:1",
                             ui.spinner();
                         }
                         ui.label(if self.checking() && !self.busy() { "Checking what is already applied (read-only)…" } else { self.status.as_str() });
-                        ui.label(RichText::new(format!("·  offline · no telemetry · {APP_TITLE} · logs in C:\\ProgramData\\Win10Tweaks\\Logs")).color(k.muted));
+                        ui.label(RichText::new(format!("·  no telemetry · optional update check · {APP_TITLE} · logs in C:\\ProgramData\\Win10Tweaks\\Logs")).color(k.muted));
                     });
                 });
         }
@@ -1255,7 +1693,7 @@ At line:1 char:1",
                             if ui.button("Open logs folder").clicked() {
                                 self.open_logs();
                             }
-                            let mut p = self.prefs;
+                            let mut p = self.prefs.clone();
                             egui::ComboBox::from_id_salt("mono")
                                 .selected_text(format!("Log {:.0} %", p.mono * 100.0))
                                 .show_ui(ui, |ui| {
@@ -1331,7 +1769,10 @@ At line:1 char:1",
             let k = theme::t();
             let expert = self.prefs.expert;
 
+            self.poll_update(ctx);
+            self.maybe_auto_update_check(ctx);
             self.menu_bar(ctx);
+            self.update_banner(ctx);
             self.header(ctx);
             self.status_bar(ctx);
             self.log_panel(ctx);
@@ -1339,33 +1780,93 @@ At line:1 char:1",
             egui::SidePanel::left("left").resizable(true).default_width(470.0).min_width(320.0).show(ctx, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     ui.add_space(6.0);
-                    theme::card(ui, "Tweaks", |ui| {
-                        for (i, c) in Cat::ALL.iter().enumerate() {
+                    ui.horizontal_wrapped(|ui| {
+                        for t in Tab::ALL {
+                            let sel = self.tab == t;
+                            if ui.selectable_label(sel, t.label()).clicked() {
+                                self.tab = t;
+                                if t == Tab::Tools {
+                                    self.layouts = deskicons::list();
+                                }
+                            }
+                        }
+                    });
+                    ui.add_space(4.0);
+                    theme::card(ui, self.tab.label(), |ui| {
+                        let rows = self.tab_cats();
+                        if rows.is_empty() && self.tab != Tab::Tools && self.tab != Tab::Cleanup {
+                            ui.label(RichText::new("No tweaks on this tab apply to this Windows version.").color(k.muted));
+                        }
+                        for (i, c) in rows {
                             ui.horizontal_wrapped(|ui| {
                                 if ui.add_enabled(!busy, egui::Checkbox::new(&mut self.sel[i], c.title())).changed() {
                                     self.touched[i] = true;
                                     self.auto_off[i] = false;
                                 }
-                                help::mark(ui, help::tip_for(*c), help::id_for(*c), expert);
-                                help::link(ui, help::id_for(*c));
+                                help::mark(ui, help::tip_for(c), help::id_for(c), expert);
+                                help::link(ui, help::id_for(c));
                             });
-                            if self.tag_visible(*c) {
+                            if c.is_windows_11_only() || c.may_break() {
                                 ui.horizontal(|ui| {
                                     ui.add_space(26.0);
-                                    self.state_tag(ui, *c);
+                                    if c.is_windows_11_only() {
+                                        theme::pill(ui, "Windows 11", k.pill_ok, "This card is for Windows 11 (build 22000 or later). It is hidden on Windows 10.");
+                                    }
+                                    if c.may_break() {
+                                        theme::pill(ui, "May break", k.pill_warn, "Unofficial. A Windows update may stop this from working.");
+                                    }
+                                });
+                            }
+                            if c.warns_home_ignored() && sys::is_home_edition() {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.add_space(26.0);
+                                    ui.add(egui::Label::new(RichText::new("This PC is Home: the official version pin may be ignored.").small().color(k.warn)).wrap());
+                                });
+                            }
+                            if c == Cat::PinWin11 && sys::display_version().eq_ignore_ascii_case("24H2") {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.add_space(26.0);
+                                    ui.add(egui::Label::new(RichText::new("24H2 Home/Pro ended updates on 13 October 2026. Pinning 24H2 does not invent security updates.").small().color(k.warn)).wrap());
+                                });
+                            }
+                            if c == Cat::Updates && sys::is_windows_11() {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.add_space(26.0);
+                                    ui.add(egui::Label::new(RichText::new("High risk on Windows 11: this also blocks monthly security updates. The version pin is the usual choice.").small().color(k.warn)).wrap());
+                                });
+                            }
+                            if c == Cat::ZipFolders && sys::archive_app_registered().is_none() {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.add_space(26.0);
+                                    ui.add(egui::Label::new(RichText::new("No other archive app is registered. You may have no way to open .zip files until you install one.").small().color(k.warn)).wrap());
+                                });
+                            }
+                            if self.tag_visible(c) {
+                                ui.horizontal(|ui| {
+                                    ui.add_space(26.0);
+                                    self.state_tag(ui, c);
                                 });
                             }
                         }
                         ui.horizontal_wrapped(|ui| {
                             if ui.add_enabled(!busy, egui::Button::new("Select all").small()).clicked() {
-                                self.sel = [true; Cat::ALL.len()];
-                                self.touched = [true; Cat::ALL.len()];
-                                self.auto_off = [false; Cat::ALL.len()];
+                                let ctxv = self.view();
+                                for (i, c) in Cat::ALL.iter().enumerate() {
+                                    if c.tab() == self.tab && c.is_visible(ctxv) {
+                                        self.sel[i] = true;
+                                        self.touched[i] = true;
+                                        self.auto_off[i] = false;
+                                    }
+                                }
                             }
                             if ui.add_enabled(!busy, egui::Button::new("None").small()).clicked() {
-                                self.sel = [false; Cat::ALL.len()];
-                                self.touched = [true; Cat::ALL.len()];
-                                self.auto_off = [false; Cat::ALL.len()];
+                                for (i, c) in Cat::ALL.iter().enumerate() {
+                                    if c.tab() == self.tab {
+                                        self.sel[i] = false;
+                                        self.touched[i] = true;
+                                        self.auto_off[i] = false;
+                                    }
+                                }
                             }
                             if ui.add_enabled(!busy && !self.checking(), egui::Button::new("Re-check").small()).on_hover_text("Look again at which tweaks are already in place and untick the ones that are. Read-only: changes nothing.").clicked() {
                                 self.touched = [false; Cat::ALL.len()];
@@ -1374,6 +1875,54 @@ At line:1 char:1",
                             help::mark(ui, "Reads your current settings (read-only) and unticks tweaks that are already fully in place. Tick one again to re-apply it.", help::ID_ACTIONS, expert);
                         });
                     });
+                    if self.tab == Tab::Cleanup {
+                        let r = ui.scope(|ui| self.tc_card(ui, ctx)).response;
+                        if self.shot_tc_scroll {
+                            r.scroll_to_me(Some(egui::Align::Min));
+                            self.shot_tc_scroll = false;
+                        }
+                    }
+                    if self.tab == Tab::Tools {
+                        self.deskicons_card(ui, ctx, expert, busy);
+                        theme::card(ui, "OneDrive removal wizard", |ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.add(egui::Label::new(RichText::new("Step by step: make sure your files are on this PC, stop OneDrive syncing, then remove it. Your files are never deleted. Not part of Apply all.").color(k.muted)).wrap());
+                                help::mark(ui, "A guided wizard. Your files are never deleted. The wizard is not part of Apply all.", help::ID_ONEDRIVE, expert);
+                                help::link(ui, help::ID_ONEDRIVE);
+                            });
+                            ui.horizontal_wrapped(|ui| {
+                                if ui.add_enabled(!self.od_open, theme::primary_button("Open OneDrive wizard…")).clicked() {
+                                    self.od_open = true;
+                                    if self.od_step == Step::Done {
+                                        self.od_step = Step::Check;
+                                    }
+                                }
+                                if self.mismatch.is_some() {
+                                    ui.label(RichText::new("Locked: wrong account (see header).").color(k.err));
+                                }
+                            });
+                        });
+                        theme::card(ui, "PowerShell fallback", |ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                help::mark(ui, "Puts an equivalent script on the clipboard, or writes the full script kit next to the exe. The pasted script does not record originals; use Revert in the app to undo.", help::ID_PS, expert);
+                                help::link(ui, help::ID_PS);
+                                if ui.button("Copy PowerShell (selected)").clicked() {
+                                    self.copy_powershell(ctx);
+                                }
+                                if ui.button("Copy Apply-All-Tweaks.ps1").clicked() {
+                                    ctx.copy_text(psgen::KIT[1].1.to_string());
+                                    self.push(Lvl::Info, "Copied Apply-All-Tweaks.ps1 (needs the scripts\\ folder: use Export PS kit).");
+                                }
+                                if ui.button("Export PS kit next to exe").clicked() {
+                                    let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_else(|| ".".into());
+                                    match psgen::export_kit(&dir) {
+                                        Ok(p) => self.push(Lvl::Set, format!("PowerShell kit : <absent> -> written to {}", p.display())),
+                                        Err(e) => self.push(Lvl::Error, format!("Export failed: {e}")),
+                                    }
+                                }
+                            });
+                        });
+                    }
                     theme::card(ui, "Apply options", |ui| {
                         ui.horizontal_wrapped(|ui| {
                             ui.checkbox(&mut self.opts.restore_point, "Create System Restore point before Apply (recommended)");
@@ -1390,6 +1939,10 @@ At line:1 char:1",
                         ui.horizontal_wrapped(|ui| {
                             ui.checkbox(&mut self.opts.force_cleanup, "Cleanup: run even if a reboot is pending (not recommended)");
                             help::mark(ui, "SoftwareDistribution cleanup normally refuses to run if a reboot is pending or TrustedInstaller is busy. Leave this off unless you know why you need it.", help::ID_OPTIONS, expert);
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            ui.checkbox(&mut self.opts.restart_explorer, "Restart Explorer after Apply (optional)");
+                            help::mark(ui, "Restarts Explorer so taskbar and File Explorer tweaks show up immediately. Off by default. If this app is running as Administrator, Explorer may come back elevated.", help::ID_OPTIONS, expert);
                         });
                     });
                 });
@@ -1420,11 +1973,14 @@ At line:1 char:1",
                             help::mark(ui, "Shows a list of the exact changes and asks you to confirm before anything is written.", help::ID_ACTIONS, expert);
                             if ui.add_enabled(!busy && !self.checking() && self.confirm.is_none(), egui::Button::new("Apply all…").min_size(egui::vec2(120.0, 32.0))).on_hover_text("Everything that is not already applied (already-applied tweaks are skipped)").clicked() {
                                 self.refresh_preflight();
-                                let (cats, skipped) = self.split_applied(Cat::ALL.to_vec());
+                                let ctxv = self.view();
+                                let all: Vec<Cat> = Cat::ALL.iter().copied().filter(|c| c.in_apply_all(ctxv)).collect();
+                                let (cats, skipped) = self.split_applied(all);
                                 self.confirm = Some(Pending::Apply { cats, all: true, skipped });
                             }
                             if ui.add_enabled(!busy, egui::Button::new(RichText::new("Verify (read-only)").color(k.info)).min_size(egui::vec2(140.0, 32.0))).on_hover_text("PASS / FAIL / WARN for every setting. Changes nothing.").clicked() {
-                                self.start(ctx, "Verify", ops::verify);
+                                let view = self.view();
+                                self.start(ctx, "Verify", move |log| ops::verify(log, view));
                             }
                             help::mark(ui, "Read-only check. Reports PASS, FAIL or WARN for every setting. Changes nothing.", help::ID_ACTIONS, expert);
                         });
@@ -1436,7 +1992,7 @@ At line:1 char:1",
                             }
                             help::mark(ui, "Puts the recorded original settings back for the ticked tweaks. Cleanup cannot be reverted this way.", help::ID_ACTIONS, expert);
                             if ui.add_enabled(can_change, egui::Button::new(RichText::new("Revert all…").color(k.err))).clicked() {
-                                self.confirm = Some(Pending::Revert { cats: Cat::ALL.iter().copied().filter(|c| *c != Cat::Cleanup).collect() });
+                                self.confirm = Some(Pending::Revert { cats: self.visible_now().into_iter().filter(|c| *c != Cat::Cleanup && c.has_state()).collect() });
                             }
                         });
                         ui.add_space(4.0);
@@ -1478,49 +2034,6 @@ At line:1 char:1",
                         if sel.contains(&Cat::Updates) {
                             ui.add(egui::Label::new(RichText::new(format!("⚠ {SHORT_NOTE}.")).color(k.warn)).wrap()).on_hover_text(SECURITY_NOTE);
                         }
-                    });
-                    theme::card(ui, "OneDrive removal wizard", |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.add(egui::Label::new(RichText::new("Step by step: make sure your files are on this PC, stop OneDrive syncing, then remove it. Your files are never deleted. Not part of Apply all.").color(k.muted)).wrap());
-                            help::mark(ui, "A guided wizard. Your files are never deleted. The wizard is not part of Apply all.", help::ID_ONEDRIVE, expert);
-                            help::link(ui, help::ID_ONEDRIVE);
-                        });
-                        ui.horizontal_wrapped(|ui| {
-                            if ui.add_enabled(!self.od_open, theme::primary_button("Open OneDrive wizard…")).clicked() {
-                                self.od_open = true;
-                                if self.od_step == Step::Done {
-                                    self.od_step = Step::Check;
-                                }
-                            }
-                            if self.mismatch.is_some() {
-                                ui.label(RichText::new("Locked: wrong account (see header).").color(k.err));
-                            }
-                        });
-                    });
-                    let r = ui.scope(|ui| self.tc_card(ui, ctx)).response;
-                    if self.shot_tc_scroll {
-                        r.scroll_to_me(Some(egui::Align::Min));
-                        self.shot_tc_scroll = false;
-                    }
-                    theme::card(ui, "PowerShell fallback", |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            help::mark(ui, "Puts an equivalent script on the clipboard, or writes the full script kit next to the exe. The pasted script does not record originals; use Revert in the app to undo.", help::ID_PS, expert);
-                            help::link(ui, help::ID_PS);
-                            if ui.button("Copy PowerShell (selected)").clicked() {
-                                self.copy_powershell(ctx);
-                            }
-                            if ui.button("Copy Apply-All-Tweaks.ps1").clicked() {
-                                ctx.copy_text(psgen::KIT[1].1.to_string());
-                                self.push(Lvl::Info, "Copied Apply-All-Tweaks.ps1 (needs the scripts\\ folder: use Export PS kit).");
-                            }
-                            if ui.button("Export PS kit next to exe").clicked() {
-                                let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_else(|| ".".into());
-                                match psgen::export_kit(&dir) {
-                                    Ok(p) => self.push(Lvl::Set, format!("PowerShell kit : <absent> -> written to {}", p.display())),
-                                    Err(e) => self.push(Lvl::Error, format!("Export failed: {e}")),
-                                }
-                            }
-                        });
                     });
                 });
             });

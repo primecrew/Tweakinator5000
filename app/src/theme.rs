@@ -248,18 +248,32 @@ fn style(s: Skin, mono: f32) -> egui::Style {
 pub const SCALE_STEPS: [f32; 10] = [0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
 pub const MONO_STEPS: [f32; 7] = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 2.0];
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Prefs {
     pub look: Look,
     pub scale: f32,
     pub mono: f32,
     /// OneDrive wizard: compact + technical detail. Default OFF (beginner-friendly).
     pub expert: bool,
+    /// Check GitHub Releases for a newer app version at most once a day. Default ON.
+    pub auto_check_updates: bool,
+    /// Tag the user chose to skip (empty = none).
+    pub skip_version: String,
+    /// Local calendar date (YYYY-MM-DD) of the last automatic update check.
+    pub last_update_check: String,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { look: Look::System, scale: 1.0, mono: 1.0, expert: false }
+        Prefs {
+            look: Look::System,
+            scale: 1.0,
+            mono: 1.0,
+            expert: false,
+            auto_check_updates: true,
+            skip_version: String::new(),
+            last_update_check: String::new(),
+        }
     }
 }
 
@@ -280,26 +294,113 @@ pub fn step(cur: f32, up: bool) -> f32 {
     }
 }
 
+pub const INI_NAME: &str = "Tweakinator.ini";
+pub const LEGACY_JSON: &str = "ui.json";
+
 impl Prefs {
-    /// Missing / unreadable / garbage file => defaults (never fails).
-    pub fn load(path: &std::path::Path) -> Prefs {
+    fn from_json_value(v: &serde_json::Value) -> Prefs {
         let d = Prefs::default();
-        let Ok(raw) = std::fs::read_to_string(path) else { return d };
-        let Ok(v) = serde_json::from_str::<serde_json::Value>(raw.trim_start_matches('\u{feff}')) else { return d };
         Prefs {
             look: v["theme"].as_str().map(Look::from_key).unwrap_or(d.look),
             scale: v["scale"].as_f64().map(|x| clamp(x, 0.75, 3.0)).unwrap_or(1.0),
             mono: v["mono_scale"].as_f64().map(|x| clamp(x, 0.8, 2.0)).unwrap_or(1.0),
             expert: v["expert_mode"].as_bool().unwrap_or(false),
+            auto_check_updates: v["auto_check_updates"].as_bool().unwrap_or(true),
+            skip_version: v["skip_version"].as_str().unwrap_or("").to_string(),
+            last_update_check: v["last_update_check"].as_str().unwrap_or("").to_string(),
         }
     }
-    /// Best effort; if the folder isn't writable the choice just lives in memory.
+
+    fn from_ini_text(raw: &str) -> Prefs {
+        let mut p = Prefs::default();
+        for line in raw.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') || line.starts_with(';') || line.starts_with('[') {
+                continue;
+            }
+            let Some((k, v)) = line.split_once('=') else { continue };
+            let k = k.trim();
+            let v = v.trim();
+            match k {
+                "theme" => p.look = Look::from_key(v),
+                "scale" => {
+                    if let Ok(x) = v.parse::<f64>() {
+                        p.scale = clamp(x, 0.75, 3.0);
+                    }
+                }
+                "mono_scale" | "mono" => {
+                    if let Ok(x) = v.parse::<f64>() {
+                        p.mono = clamp(x, 0.8, 2.0);
+                    }
+                }
+                "expert_mode" | "expert" => p.expert = parse_bool(v, false),
+                "auto_check_updates" => p.auto_check_updates = parse_bool(v, true),
+                "skip_version" => p.skip_version = v.trim_matches('"').to_string(),
+                "last_update_check" => p.last_update_check = v.trim_matches('"').to_string(),
+                _ => {}
+            }
+        }
+        p
+    }
+
+    fn to_ini(&self) -> String {
+        format!(
+            "; PrimeCrew Tweakinator 5000 settings. This file is the app's settings; they are not stored in the registry.\n[ui]\ntheme={}\nscale={}\nmono_scale={}\nexpert_mode={}\nauto_check_updates={}\nskip_version={}\nlast_update_check={}\n",
+            self.look.key(),
+            self.scale,
+            self.mono,
+            self.expert,
+            self.auto_check_updates,
+            self.skip_version,
+            self.last_update_check,
+        )
+    }
+
+    /// Load Tweakinator.ini from `dir`. If it is missing, migrate ui.json once (and keep ui.json as a fallback).
+    pub fn load_dir(dir: &std::path::Path) -> (Prefs, std::path::PathBuf) {
+        let ini = dir.join(INI_NAME);
+        let json = dir.join(LEGACY_JSON);
+        if let Ok(raw) = std::fs::read_to_string(&ini) {
+            return (Self::from_ini_text(&raw), ini);
+        }
+        if let Ok(raw) = std::fs::read_to_string(&json) {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(raw.trim_start_matches('\u{feff}')) {
+                let p = Self::from_json_value(&v);
+                p.save(&ini);
+                return (p, ini);
+            }
+        }
+        (Prefs::default(), ini)
+    }
+
+    /// Missing / unreadable / garbage file => defaults (never fails).
+    /// `path` may be Tweakinator.ini or the legacy ui.json; the sibling file is used as a fallback.
+    pub fn load(path: &std::path::Path) -> Prefs {
+        if let Some(dir) = path.parent() {
+            return Self::load_dir(dir).0;
+        }
+        Prefs::default()
+    }
+
+    /// Always writes Tweakinator.ini (never the registry, never ui.json).
     pub fn save(&self, path: &std::path::Path) {
+        let path = if path.file_name().and_then(|n| n.to_str()) == Some(LEGACY_JSON) {
+            path.with_file_name(INI_NAME)
+        } else {
+            path.to_path_buf()
+        };
         if let Some(p) = path.parent() {
             let _ = std::fs::create_dir_all(p);
         }
-        let v = serde_json::json!({ "theme": self.look.key(), "scale": self.scale, "mono_scale": self.mono, "expert_mode": self.expert });
-        let _ = std::fs::write(path, serde_json::to_string_pretty(&v).unwrap_or_default());
+        let _ = std::fs::write(&path, self.to_ini());
+    }
+}
+
+fn parse_bool(v: &str, default: bool) -> bool {
+    match v.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => true,
+        "0" | "false" | "no" | "off" => false,
+        _ => default,
     }
 }
 
@@ -455,4 +556,47 @@ mod tests {
             assert!(contrast(k.accent, v.panel_fill) >= 3.0 && contrast(k.accent, k.card_fill) >= 3.0, "{s:?} accent");
         }
     }
+    #[test]
+    fn ini_roundtrip_and_json_migration() {
+        let dir = std::env::temp_dir().join(format!("tweakinator-prefs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut p = Prefs::default();
+        p.look = Look::Dark;
+        p.scale = 1.25;
+        p.expert = true;
+        p.auto_check_updates = false;
+        p.skip_version = "v1.6.1".into();
+        p.last_update_check = "2026-11-29".into();
+        let ini = dir.join(INI_NAME);
+        p.save(&ini);
+        let text = std::fs::read_to_string(&ini).unwrap();
+        assert!(text.contains("theme=dark"));
+        assert!(text.contains("auto_check_updates=false"));
+        assert!(text.contains("skip_version=v1.6.1"));
+        let loaded = Prefs::load(&ini);
+        assert_eq!(loaded.look, Look::Dark);
+        assert_eq!(loaded.scale, 1.25);
+        assert!(loaded.expert);
+        assert!(!loaded.auto_check_updates);
+        assert_eq!(loaded.skip_version, "v1.6.1");
+        // Legacy ui.json is used when the ini is missing, then migrated.
+        let dir2 = dir.join("legacy");
+        std::fs::create_dir_all(&dir2).unwrap();
+        std::fs::write(dir2.join(LEGACY_JSON), r#"{ "theme": "light", "scale": 1.5, "mono_scale": 1.1, "expert_mode": true }"#).unwrap();
+        let (migrated, path) = Prefs::load_dir(&dir2);
+        assert_eq!(path.file_name().unwrap().to_str().unwrap(), INI_NAME);
+        assert!(path.is_file());
+        assert_eq!(migrated.look, Look::Light);
+        assert_eq!(migrated.scale, 1.5);
+        assert!(migrated.expert);
+        assert!(migrated.auto_check_updates, "missing key defaults to on");
+        // ini wins over leftover json
+        std::fs::write(dir2.join(LEGACY_JSON), r#"{ "theme": "dark", "expert_mode": false }"#).unwrap();
+        let again = Prefs::load(&path);
+        assert_eq!(again.look, Look::Light);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+
 }

@@ -63,6 +63,7 @@ pub mod ops {
         pub keep_m365: bool,
         pub restore_point: bool,
         pub force_cleanup: bool,
+        pub restart_explorer: bool,
     }
 
     pub struct Log {
@@ -148,7 +149,7 @@ pub mod ops {
     }
 
     /// Sample result so the tags can be screenshotted on Linux (illustrative only; nothing is read).
-    pub fn check_states(_admin: bool) -> Vec<(Cat, CatCheck)> {
+    pub fn check_states(_admin: bool, _ctx: crate::catalog::ViewCtx) -> Vec<(Cat, CatCheck)> {
         std::thread::sleep(std::time::Duration::from_millis(400));
         let mk = |pass: usize, fails: &[&str]| {
             let mut t = Tally::default();
@@ -163,26 +164,37 @@ pub mod ops {
             CatCheck { state: t.state(), summary, fails: t.fails.clone(), unknowns: vec![] }
         };
         vec![
-            (Cat::Updates, mk(30, &[])),
             (Cat::Notifications, mk(4, &[])),
-            (Cat::BlockWin11, mk(0, &["WindowsUpdate\\TargetReleaseVersion", "WindowsUpdate\\DisableOSUpgrade"])),
+            (Cat::PinWin11, mk(0, &["WindowsUpdate\\TargetReleaseVersionInfo"])),
+            (Cat::ExcludeDrivers, mk(0, &["ExcludeWUDriversInQualityUpdate"])),
+            (Cat::StartSearch, mk(0, &["DisableSearchBoxSuggestions"])),
+            (Cat::StartLeft, mk(0, &["TaskbarAl"])),
+            (Cat::TaskbarSearch, mk(0, &["SearchboxTaskbarMode"])),
+            (Cat::ClassicMenu, mk(0, &["classic context menu keys"])),
+            (Cat::TaskView, mk(0, &["ShowTaskViewButton"])),
+            (Cat::StartReco, mk(0, &["Start_IrisRecommendations"])),
+            (Cat::TaskbarCombine, mk(4, &[])),
+            (Cat::GodMode, mk(0, &["God Mode folder is not on the Desktop"])),
+            (Cat::ExplorerThisPC, mk(0, &["LaunchTo"])),
+            (Cat::ZipFolders, mk(0, &["CompressedFolder CLSID override"])),
             (Cat::Copilot, mk(5, &["a Copilot app is still installed"])),
             (Cat::Spotlight, mk(27, &[])),
-            (Cat::StartSearch, mk(0, &["DisableSearchBoxSuggestions"])),
             (Cat::Scoobe, mk(0, &["ScoobeSystemSettingEnabled"])),
-            (Cat::GodMode, mk(0, &["God Mode folder is not on the Desktop"])),
+            (Cat::AccountNags, mk(0, &["Start_AccountNotifications"])),
+            (Cat::Recall, mk(0, &["AllowRecallEnablement"])),
         ]
     }
     pub fn apply(log: &mut Log, _cats: &[Cat], _o: Opts) {
         preview(log, "Apply");
     }
-    pub fn verify(log: &mut Log) {
+    pub fn verify(log: &mut Log, _ctx: crate::catalog::ViewCtx) {
         preview(log, "Verify");
     }
     pub fn revert(log: &mut Log, _cats: &[Cat]) {
         preview(log, "Revert");
     }
 }
+
 
 pub mod sys {
     use super::*;
@@ -212,16 +224,78 @@ pub mod sys {
         Some(process_user())
     }
     pub fn os_build() -> u32 {
-        19045
+        26200
     }
     pub fn os_product_name() -> String {
-        "Windows 10 Pro".into()
+        "Windows 11 Pro".into()
     }
     pub fn is_windows_11() -> bool {
+        true
+    }
+    pub fn display_version() -> String {
+        "25H2".into()
+    }
+    pub fn edition_id() -> String {
+        "Professional".into()
+    }
+    pub fn is_home_edition() -> bool {
         false
     }
     pub fn os_summary() -> String {
-        r"Windows 10 Pro | Professional | 22H2 | build 19045.0 | PREVIEW | user PREVIEW\Admin".into()
+        r"Windows 11 Pro | Professional | 25H2 | build 26200.0 | PREVIEW | user PREVIEW\Admin".into()
+    }
+    pub fn local_app_data() -> PathBuf {
+        std::env::temp_dir().join("TweakinatorPreview").join("AppData")
+    }
+    pub fn app_data_dir() -> PathBuf {
+        local_app_data().join("PrimeCrew").join("Tweakinator5000")
+    }
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct DisplaySetup {
+        pub width: i32,
+        pub height: i32,
+        pub monitors: i32,
+    }
+    impl DisplaySetup {
+        pub fn label(&self) -> String {
+            format!("{}×{} ({} monitor{})", self.width, self.height, self.monitors, if self.monitors == 1 { "" } else { "s" })
+        }
+    }
+    pub fn display_setup() -> DisplaySetup {
+        DisplaySetup { width: 1920, height: 1080, monitors: 1 }
+    }
+    pub fn recall_present() -> bool {
+        true
+    }
+    pub fn archive_app_registered() -> Option<String> {
+        Some("7-Zip".into())
+    }
+    pub fn restart_explorer() -> Result<(), String> {
+        Ok(())
+    }
+    pub fn folder_is_writable(dir: &std::path::Path) -> bool {
+        std::fs::create_dir_all(dir).is_ok()
+    }
+    #[derive(Clone, Debug)]
+    pub struct RawVal {
+        pub name: String,
+        pub kind: String,
+        pub bytes: Vec<u8>,
+    }
+    pub fn key_exists(_path: &str) -> bool {
+        false
+    }
+    pub fn reg_enum_raw(_path: &str) -> Vec<RawVal> {
+        vec![]
+    }
+    pub fn reg_set_raw(_path: &str, _name: &str, _kind: &str, _bytes: &[u8]) -> Result<(), String> {
+        Ok(())
+    }
+    pub fn reg_create_key(_path: &str) -> Result<(), String> {
+        Ok(())
+    }
+    pub fn open_url(_url: &str) -> bool {
+        true
     }
 
     #[derive(Clone, Debug)]
@@ -262,9 +336,9 @@ pub mod sys {
             tamper_on: Some(true),
             third_party_av: vec![],
             reboot_pending: vec![],
-            build: 19045,
-            product_name: "Windows 10 Pro".into(),
-            windows11: false,
+            build: 26200,
+            product_name: "Windows 11 Pro".into(),
+            windows11: true,
         }
     }
 }

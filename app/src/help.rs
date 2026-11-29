@@ -45,17 +45,55 @@ pub const ID_LOG_GUIDE: &str = "understanding-the-log";
 pub const ID_PREFLIGHT: &str = "preflight";
 pub const ID_TEMPCLEAN: &str = "clean-temp-files";
 
+pub const ID_PINWIN11: &str = "tweak-pinwin11";
+pub const ID_EXCLUDEDRIVERS: &str = "tweak-excludedrivers";
+pub const ID_PAUSEUPDATES: &str = "tweak-pauseupdates";
+pub const ID_STARTLEFT: &str = "tweak-startleft";
+pub const ID_TASKBARSEARCH: &str = "tweak-taskbarsearch";
+pub const ID_CLASSICMENU: &str = "tweak-classicmenu";
+pub const ID_TASKVIEW: &str = "tweak-taskview";
+pub const ID_STARTRECO: &str = "tweak-startreco";
+pub const ID_TASKBARCOMBINE: &str = "tweak-taskbarcombine";
+pub const ID_ENDTASK: &str = "tweak-endtask";
+pub const ID_SNAPFLYOUT: &str = "tweak-snapflyout";
+pub const ID_EXPLORER: &str = "tweak-explorer";
+pub const ID_EXPLORERGALLERY: &str = "tweak-explorergallery";
+pub const ID_ZIPFOLDERS: &str = "tweak-zipfolders";
+pub const ID_ACCOUNTNAGS: &str = "tweak-accountnags";
+pub const ID_RECALL: &str = "tweak-recall";
+pub const ID_TABS: &str = "topic-tabs";
+pub const ID_WIN11OVERVIEW: &str = "windows-11";
+pub const ID_DESKICONS: &str = "desktop-icon-layout";
+pub const ID_OSS: &str = "open-source-projects";
+pub const ID_UPDATER: &str = "app-updates";
+
 pub fn id_for(c: Cat) -> &'static str {
     match c {
         Cat::Cleanup => ID_CLEANUP,
         Cat::Updates => ID_UPDATES,
         Cat::Notifications => ID_NOTIF,
         Cat::BlockWin11 => ID_WIN11,
+        Cat::PinWin11 => ID_PINWIN11,
+        Cat::ExcludeDrivers => ID_EXCLUDEDRIVERS,
+        Cat::PauseUpdates => ID_PAUSEUPDATES,
         Cat::Copilot => ID_COPILOT,
         Cat::Spotlight => ID_SPOT,
         Cat::StartSearch => ID_STARTSEARCH,
         Cat::Scoobe => ID_SCOOBE,
+        Cat::StartLeft => ID_STARTLEFT,
+        Cat::TaskbarSearch => ID_TASKBARSEARCH,
+        Cat::ClassicMenu => ID_CLASSICMENU,
+        Cat::TaskView => ID_TASKVIEW,
+        Cat::StartReco => ID_STARTRECO,
+        Cat::TaskbarCombine => ID_TASKBARCOMBINE,
+        Cat::EndTask => ID_ENDTASK,
+        Cat::SnapFlyout => ID_SNAPFLYOUT,
         Cat::GodMode => ID_GOD,
+        Cat::ExplorerThisPC => ID_EXPLORER,
+        Cat::ExplorerGallery => ID_EXPLORERGALLERY,
+        Cat::ZipFolders => ID_ZIPFOLDERS,
+        Cat::AccountNags => ID_ACCOUNTNAGS,
+        Cat::Recall => ID_RECALL,
         Cat::OneDrive => ID_ONEDRIVE,
     }
 }
@@ -63,14 +101,30 @@ pub fn id_for(c: Cat) -> &'static str {
 pub fn tip_for(c: Cat) -> &'static str {
     match c {
         Cat::Cleanup => "Deletes leftover Windows Update download files. Off by default. Does not change your update settings. Click for details.",
-        Cat::Updates => "Turns Windows Update off so it cannot phone home or turn itself back on. This also blocks security patches. Click for details.",
+        Cat::Updates => "Turns Windows Update off so it cannot phone home or turn itself back on. This also blocks security patches. On Windows 11 this is an Expert, high-risk choice. Click for details.",
         Cat::Notifications => "Stops Windows nagging you to restart or install updates. Click for details.",
-        Cat::BlockWin11 => "Keeps this PC on Windows 10 22H2 and blocks the Windows 11 upgrade. Click for details.",
-        Cat::Copilot => "Removes the Copilot app and stops it coming back. Click for details.",
+        Cat::BlockWin11 => "Keeps this PC on Windows 10 22H2 and blocks the Windows 11 upgrade. Hidden on Windows 11. Click for details.",
+        Cat::PinWin11 => "Stays on the installed Windows 11 feature version (for example 25H2). Monthly quality updates stay on. On Home the pin may be ignored. Click for details.",
+        Cat::ExcludeDrivers => "Stops Windows Update from bundling driver packages with quality updates. Off by default. Click for details.",
+        Cat::PauseUpdates => "Unofficial setting that can let Settings pause updates for longer than five weeks. A Home-friendly fallback if a version pin is ignored. Click for details.",
+        Cat::Copilot => "Removes the Copilot app, hides the taskbar button, and makes it less likely to come back. Click for details.",
         Cat::Spotlight => "Turns off lock-screen ads, tips, the news feed and widgets. Click for details.",
         Cat::StartSearch => "Stops Start search showing Bing or other web results. Local search of apps, settings and files stays on. Click for details.",
         Cat::Scoobe => "Turns off the “Let’s finish setting up your device” prompts. Click for details.",
+        Cat::StartLeft => "Moves the Start button and taskbar icons to the left, like Windows 10. Windows 11 only. Click for details.",
+        Cat::TaskbarSearch => "Hides the search box or icon on the taskbar. Start search and Win+S still work. Click for details.",
+        Cat::ClassicMenu => "Shows the classic right-click menu first. Unofficial, and a Windows update may break it. Click for details.",
+        Cat::TaskView => "Hides the Task View button on the taskbar. Win+Tab still works. Click for details.",
+        Cat::StartReco => "Turns off Start recommendations and ads, and gives pinned apps more room. Windows 11 only. Click for details.",
+        Cat::TaskbarCombine => "Shows a separate labelled button for each window (Never combine). Click for details.",
+        Cat::EndTask => "Adds End task to a taskbar app’s right-click menu. Optional, off by default. Click for details.",
+        Cat::SnapFlyout => "Turns off the maximise-button snap layouts flyout. Win+arrow still works. Optional, off by default. Click for details.",
         Cat::GodMode => "Adds a folder on your Desktop that lists almost every Windows setting in one place. Click for details.",
+        Cat::ExplorerThisPC => "Opens File Explorer on This PC, uses compact spacing, and shows file extensions. Click for details.",
+        Cat::ExplorerGallery => "Hides Home and Gallery in the Explorer navigation pane. Windows 11 only, off by default. Click for details.",
+        Cat::ZipFolders => "Stops Explorer opening .zip files as folders. Does not delete the system Compressed Folder component. Off by default. Click for details.",
+        Cat::AccountNags => "Stops Start nagging about the Microsoft account, and turns off the Windows Backup reminder toast. Click for details.",
+        Cat::Recall => "Turns off Recall snapshot saving and Click to Do, when those features are present. Hidden otherwise. Click for details.",
         Cat::OneDrive => "A guided wizard to stop OneDrive and remove it. Your files are never deleted. Click for details.",
     }
 }
@@ -94,16 +148,37 @@ const TOPICS: &[Topic] = &[
     Topic { id: ID_TEMP, title: "Temporary allow and Restore update kill", prose: TEMP, cat: None },
     Topic { id: ID_NOTIF, title: "Update notifications", prose: NOTIF, cat: Some(Cat::Notifications) },
     Topic { id: ID_WIN11, title: "Block the Windows 11 upgrade", prose: WIN11, cat: Some(Cat::BlockWin11) },
+    Topic { id: ID_PINWIN11, title: "Pin to installed Windows 11 version", prose: PINWIN11, cat: Some(Cat::PinWin11) },
+    Topic { id: ID_EXCLUDEDRIVERS, title: "Exclude drivers from Windows Update", prose: EXCLUDEDRIVERS, cat: Some(Cat::ExcludeDrivers) },
+    Topic { id: ID_PAUSEUPDATES, title: "Extend the Pause updates slider", prose: PAUSEUPDATES, cat: Some(Cat::PauseUpdates) },
     Topic { id: ID_COPILOT, title: "Remove Copilot", prose: COPILOT, cat: Some(Cat::Copilot) },
     Topic { id: ID_SPOT, title: "Spotlight, tips, news and widgets", prose: SPOT, cat: Some(Cat::Spotlight) },
     Topic { id: ID_STARTSEARCH, title: "Remove Bing and web results from Start search", prose: STARTSEARCH, cat: Some(Cat::StartSearch) },
     Topic { id: ID_SCOOBE, title: "Turn off \"Let's finish setting up your device\" prompts", prose: SCOOBE, cat: Some(Cat::Scoobe) },
+    Topic { id: ID_STARTLEFT, title: "Start button on the left", prose: STARTLEFT, cat: Some(Cat::StartLeft) },
+    Topic { id: ID_TASKBARSEARCH, title: "Hide the taskbar search box", prose: TASKBARSEARCH, cat: Some(Cat::TaskbarSearch) },
+    Topic { id: ID_CLASSICMENU, title: "Classic right-click menu", prose: CLASSICMENU, cat: Some(Cat::ClassicMenu) },
+    Topic { id: ID_TASKVIEW, title: "Hide the Task View button", prose: TASKVIEW, cat: Some(Cat::TaskView) },
+    Topic { id: ID_STARTRECO, title: "Start recommendations off, more pins", prose: STARTRECO, cat: Some(Cat::StartReco) },
+    Topic { id: ID_TASKBARCOMBINE, title: "Never combine taskbar buttons", prose: TASKBARCOMBINE, cat: Some(Cat::TaskbarCombine) },
+    Topic { id: ID_ENDTASK, title: "End task from the taskbar", prose: ENDTASK, cat: Some(Cat::EndTask) },
+    Topic { id: ID_SNAPFLYOUT, title: "Turn off the snap layouts flyout", prose: SNAPFLYOUT, cat: Some(Cat::SnapFlyout) },
     Topic { id: ID_GOD, title: "God Mode folder", prose: GOD, cat: Some(Cat::GodMode) },
+    Topic { id: ID_EXPLORER, title: "File Explorer: This PC, compact view, extensions", prose: EXPLORER, cat: Some(Cat::ExplorerThisPC) },
+    Topic { id: ID_EXPLORERGALLERY, title: "Hide Home and Gallery in Explorer", prose: EXPLORERGALLERY, cat: Some(Cat::ExplorerGallery) },
+    Topic { id: ID_ZIPFOLDERS, title: "Don't open .zip files as folders", prose: ZIPFOLDERS, cat: Some(Cat::ZipFolders) },
+    Topic { id: ID_ACCOUNTNAGS, title: "Start account and backup nags", prose: ACCOUNTNAGS, cat: Some(Cat::AccountNags) },
+    Topic { id: ID_RECALL, title: "Turn off Recall and Click to Do", prose: RECALL, cat: Some(Cat::Recall) },
     Topic { id: ID_TEMPCLEAN, title: "Clean temp files", prose: TEMPCLEAN, cat: None },
     Topic { id: ID_ONEDRIVE, title: "OneDrive removal wizard", prose: ONEDRIVE, cat: Some(Cat::OneDrive) },
     Topic { id: ID_OD_CHECK, title: "OneDrive: check files", prose: OD_CHECK, cat: None },
     Topic { id: ID_OD_STOP, title: "OneDrive: stop sync", prose: OD_STOP, cat: None },
     Topic { id: ID_OD_REMOVE, title: "OneDrive: remove and undo", prose: OD_REMOVE, cat: Some(Cat::OneDrive) },
+    Topic { id: ID_TABS, title: "Topic tabs", prose: TABS, cat: None },
+    Topic { id: ID_WIN11OVERVIEW, title: "Windows 11 in this app", prose: WIN11OVERVIEW, cat: None },
+    Topic { id: ID_DESKICONS, title: "Save and restore the desktop icon layout", prose: DESKICONS, cat: None },
+    Topic { id: ID_OSS, title: "Recommended open-source projects", prose: OSS, cat: None },
+    Topic { id: ID_UPDATER, title: "Checking for app updates", prose: UPDATER, cat: None },
     Topic { id: ID_THEMES, title: "Themes and text size", prose: THEMES, cat: None },
     Topic { id: ID_PS, title: "PowerShell fallback", prose: POWERSHELL, cat: None },
     Topic { id: ID_LOG_GUIDE, title: "Understanding the log", prose: LOG_GUIDE, cat: None },
@@ -290,14 +365,333 @@ pub fn show_about(ctx: &egui::Context, icon: &egui::TextureHandle, open: &mut bo
 // Plain-language articles. Technical lists for tweaks are appended from REG.
 // ---------------------------------------------------------------------------
 
+
+const TABS: &str = "\
+The main window groups tweaks into browser-style topic tabs:
+
+• Updates — version pin, notifications, optional driver exclusion, the Pause updates fallback, and (on Windows 10, or in Expert mode on Windows 11) the hard Windows Update kill.
+• Start & Taskbar — Start search, Start on the left, taskbar search, Task View, recommendations, taskbar buttons, and related Windows 11 desktop tweaks.
+• Explorer & Desktop — God Mode, File Explorer behaviour, and the optional zip-folders tweak.
+• Privacy & Clutter — Spotlight, Copilot, the finish-setting-up prompt, account nags, and Recall / Click to Do when those features are present.
+• Cleanup — SoftwareDistribution cleanup and Clean temp files.
+• Tools — desktop icon layout save/restore, the OneDrive wizard, and the PowerShell fallback.
+
+Cards that do not apply to the running OS are hidden entirely (for example “Block the Windows 11 upgrade” on Windows 11, or “Start button on the left” on Windows 10). Windows 11-only cards show a small “Windows 11” tag. Apply all, Verify, and the launch already-applied check skip hidden cards. Opt-in cards (off by default) are only applied when you tick them.
+
+Apply options still apply to the whole session, not to one tab: restore point, policy-only, keep Microsoft 365, cleanup override, and the optional Explorer restart.
+";
+
+const WIN11OVERVIEW: &str = "\
+This app works on Windows 10 and Windows 11. It detects Windows 11 when the OS build is 22000 or higher.
+
+On Windows 11
+• “Block the Windows 11 upgrade” is hidden. Use “Pin to installed Windows 11 version” if you want to stay on the installed feature update (for example 25H2 or 26H2) while monthly quality updates stay on.
+• The official version pin is documented for Pro, Enterprise, and Education. On Home the same registry values are often ignored. The app still writes them, and warns you that the pin may have no effect. On Home, consider the Pause updates slider or (in Expert mode, high risk) the hard update kill.
+• Windows 11 24H2 Home and Pro reached end of updates on 13 October 2026. Prefer installing 25H2 or 26H2. Pinning an out-of-support version does not invent security updates.
+• The hard Windows Update kill still works on Windows 11 (same services, WaaSMedic lock, tasks, and firewall rules), but it also blocks monthly security patches. On Windows 11 it is offered only in Expert mode, as a high-risk choice. Temporary allow updates still lifts the no-connect / WSUS values and starts wuauserv and UsoSvc, leaves a version pin in place, leaves Medic locked, and lifts the update firewall rules so Store and WinGet can work.
+• Edge and the WebView2 runtime update on their own channel. This app does not block those updates, because doing so can break other software.
+
+On Windows 10 the Windows 11-only cards are hidden. Shared cards such as Start search, Spotlight, Copilot, Explorer, and the hard update kill stay available.
+
+A hardware bypass (for example a Rufus install that skipped TPM or Secure Boot) does not by itself block feature updates, and Microsoft does not guarantee updates on unsupported hardware.
+";
+
+const PINWIN11: &str = "\
+This tweak pins the PC to the Windows 11 feature version that is already installed (the DisplayVersion, such as 25H2 or 26H2). Feature updates to a later version are held back. Monthly quality and security updates can still install.
+
+What it changes
+• HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate: TargetReleaseVersion=1, ProductVersion=Windows 11, and TargetReleaseVersionInfo set to the DisplayVersion read at Apply time.
+• The pin is recorded so Verify and Revert can see the version that was pinned.
+
+Edition
+• Officially this policy is for Pro, Enterprise, and Education. On Home, Microsoft’s policy often ignores these values. The app still writes them, and warns you that the pin may have no effect. On Home, consider the Pause updates slider or (in Expert mode, high risk) the hard update kill.
+
+Risks
+• Low if you pin a still-supported version. Pinning 24H2 on Home or Pro leaves the PC with no security updates (24H2 Home/Pro ended on 13 October 2026). An out-of-service pin can start receiving the next feature update about 60 days after end of service.
+• This does not turn quality updates off. For a full freeze, the hard kill is a separate, high-risk Expert choice.
+• Do not also set a feature-update deferral; Microsoft says a deferral has no effect while a pin is set.
+
+How to undo it
+• Tick this tweak and click Revert selected…. Recorded values are restored.
+";
+
+const EXCLUDEDRIVERS: &str = "\
+This optional tweak stops Windows Update quality updates from including driver packages, so OEM or vendor drivers are less likely to be overwritten. It works on Windows 10 and Windows 11, including Home.
+
+What it changes
+• HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\ExcludeWUDriversInQualityUpdate=1.
+
+It is off by default and is not part of Apply all unless you tick it.
+
+Risks
+• Low. You will not get driver fixes from Windows Update; install drivers from the device vendor instead.
+
+How to undo it
+• Tick this tweak and click Revert selected….
+";
+
+const PAUSEUPDATES: &str = "\
+This unofficial setting can make Settings > Windows Update offer a Pause period longer than the usual five weeks, by setting FlightSettingsMaxPauseDays to 365. You still use the Pause control in Settings afterwards.
+
+It is a Home-friendly fallback if the official version pin is ignored. On Pro it is shown in Expert mode. It is off by default and is not a substitute for a pin or a hard kill.
+
+What it changes
+• HKLM\\SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings\\FlightSettingsMaxPauseDays=365.
+
+Risks
+• Unofficial. A Windows Update or a monthly cumulative update can reset it. While updates are paused, security patches are delayed. Sign out or reboot if the Settings page does not refresh.
+
+How to undo it
+• Tick this tweak and click Revert selected…. Then clear any pause in Settings if one is still in effect.
+";
+
+const STARTLEFT: &str = "\
+Moves the Windows 11 taskbar icons to the left, like Windows 10. Hidden on Windows 10, where the button is already on the left.
+
+What it changes
+• HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\TaskbarAl=0 (1 is centered). The same toggle is in Settings > Personalization > Taskbar > Taskbar behaviors.
+
+After you Apply
+• Restart Explorer, or it often applies immediately. The app can restart Explorer for you if you tick that Apply option; it does not restart Explorer automatically.
+
+How to undo it
+• Tick this tweak and click Revert selected…, or set Taskbar alignment back to Center in Settings.
+";
+
+const TASKBARSEARCH: &str = "\
+Hides the search box or icon on the taskbar. Searching from the Start menu or Win+S still works. This is separate from “Remove Bing and web results from Start search”.
+
+What it changes
+• HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Search\\SearchboxTaskbarMode=0 (hide). 1 is icon only, 2 is the box. The same toggle is in Settings > Personalization > Taskbar > Search.
+
+Works on Windows 10 and Windows 11. Restart Explorer to see the change (optional Apply option).
+
+How to undo it
+• Tick this tweak and click Revert selected….
+";
+
+const CLASSICMENU: &str = "\
+Skips the short Windows 11 context menu and “Show more options”, showing the classic menu first.
+
+What it changes
+• Creates an empty per-user key HKCU\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32 (default value empty).
+• After the November 2026 update (KB5132061), also creates HKCU\\Software\\Classes\\CLSID\\{51668040-5e31-4023-bbe3-149163bd80f1}\\InprocServer32 the same way.
+• Revert removes the keys this app created. The machine-wide Classes keys are not deleted.
+
+Risks
+• Unofficial, and it may break again after a Windows update. The single-key tweak broke in November 2026; the two-key workaround was confirmed on 25H2 and may not last. If it stops working, ExplorerPatcher or Windhawk are fallbacks (see Recommended open-source projects). This card is flagged “may break”.
+
+Restart Explorer after Apply (optional Apply option).
+
+How to undo it
+• Tick this tweak and click Revert selected….
+";
+
+const TASKVIEW: &str = "\
+Hides the Task View button on the taskbar. Win+Tab still opens Task View. Works on Windows 10 and Windows 11.
+
+What it changes
+• HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\ShowTaskViewButton=0. The same toggle is in Settings > Personalization > Taskbar.
+
+Restart Explorer to see the change (optional Apply option).
+
+How to undo it
+• Tick this tweak and click Revert selected….
+";
+
+const STARTRECO: &str = "\
+Turns off “Show recommendations for tips, shortcuts, new apps, and more” in the Windows 11 Start menu, and gives the pinned-apps area more room (more pins, fewer recommendations). Hidden on Windows 10.
+
+What it changes
+• HKCU\\...\\Explorer\\Advanced\\Start_IrisRecommendations=0.
+• HKCU\\...\\Explorer\\Advanced\\Start_Layout=1 (more pins; 0 is the default, 2 is more recommendations).
+• On Windows 11 24H2 and later, the official HideRecommendedSection policy (HKCU\\Software\\Policies\\Microsoft\\Windows\\Explorer) is also set, which can hide the whole Recommended area. This may be ignored on Home.
+
+Restart Explorer or sign out (optional Apply option).
+
+How to undo it
+• Tick this tweak and click Revert selected….
+";
+
+const TASKBARCOMBINE: &str = "\
+Shows a separate labelled button for each window, like Windows 10 “Never combine”. Native on Windows 10, and on Windows 11 from 24H2 onward. Hidden on earlier Windows 11 builds, where this setting did not exist.
+
+What it changes
+• HKCU\\...\\Explorer\\Advanced\\TaskbarGlomLevel=2 and MMTaskbarGlomLevel=2 (other monitors). The same toggle is in Settings > Personalization > Taskbar > Taskbar behaviors > Combine taskbar buttons and hide labels = Never.
+
+Restart Explorer or sign out (optional Apply option).
+
+How to undo it
+• Tick this tweak and click Revert selected….
+";
+
+const ENDTASK: &str = "\
+Adds End task to a taskbar app’s right-click menu (Settings > System > For developers). This is a Windows 11 quality-of-life option; Windows 10 did not have it. It is off by default and is not part of Apply all unless you tick it.
+
+What it changes
+• HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\TaskbarDeveloperSettings\\TaskbarEndTask=1.
+
+Risks
+• Low. It makes it easier to close a program, including one that still has unsaved work. Usually applies immediately; otherwise restart Explorer.
+
+How to undo it
+• Tick this tweak and click Revert selected….
+";
+
+const SNAPFLYOUT: &str = "\
+Turns off the maximise-button snap layouts hover flyout. Win+arrow snap still works. This is optional and closer to Windows 10 snap; it is off by default and is not required for a Windows 10-like desktop.
+
+What it changes
+• HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\EnableSnapAssistFlyout=0. The same toggle is in Settings > System > Multitasking.
+
+How to undo it
+• Tick this tweak and click Revert selected….
+";
+
+const EXPLORER: &str = "\
+Opens File Explorer on This PC instead of Home (or Quick access), uses compact item spacing, and shows file extensions — a typical Windows 10-style setup. Works on Windows 10 and Windows 11.
+
+What it changes
+• HKCU\\...\\Explorer\\Advanced\\LaunchTo=1 (This PC).
+• UseCompactMode=1 (tighter spacing; mainly visible on Windows 11).
+• HideFileExt=0 (show extensions).
+• Hidden and SuperHidden (protected operating-system files) are not changed.
+
+Restart Explorer or reopen Explorer windows (optional Apply option).
+
+How to undo it
+• Tick this tweak and click Revert selected….
+";
+
+const EXPLORERGALLERY: &str = "\
+Hides Home and Gallery in the Windows 11 Explorer navigation pane. There is no supported Settings toggle. Off by default, Windows 11 only, and not part of Apply all unless you tick it.
+
+What it changes
+• HKCU\\Software\\Classes\\CLSID\\{f874310e-b6b7-47dc-bc84-b9e6b38f5903}\\System.IsPinnedToNameSpaceTree=0 (Home).
+• HKCU\\Software\\Classes\\CLSID\\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}\\System.IsPinnedToNameSpaceTree=0 (Gallery).
+
+Risks
+• Unofficial pin flags. A Windows update can put the nodes back. Hiding Home can also hide some Quick access links. Restart Explorer after Apply.
+
+How to undo it
+• Tick this tweak and click Revert selected….
+";
+
+const ZIPFOLDERS: &str = "\
+Stops File Explorer opening .zip files as folders. Double-click then uses another registered archive app, if you have one. Works on Windows 10 and Windows 11. Off by default, and not part of Apply all unless you tick it.
+
+What it changes
+• A per-user override under HKCU\\Software\\Classes\\CompressedFolder so this account no longer treats a zip file as a shell folder. The system Compressed Folder CLSID under HKLM is not deleted.
+• Before Apply, the app checks whether another archive program (such as 7-Zip, NanaZip, PeaZip, WinRAR, or Bandizip) is registered. If none is found, Apply warns that you may have no way to open zip files until you install one.
+
+Revert restores the recorded per-user values. This is reversible and does not uninstall the system zip support.
+
+How to undo it
+• Tick this tweak and click Revert selected….
+";
+
+const ACCOUNTNAGS: &str = "\
+Stops Windows 11 Start nagging about the Microsoft account, and turns off the Windows Backup reminder toast. This is a different prompt from “Let’s finish setting up your device” (that is the SCOOBE card).
+
+What it changes
+• HKCU\\...\\Explorer\\Advanced\\Start_AccountNotifications=0.
+• HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings\\Windows.SystemToast.BackupReminder\\Enabled=0.
+
+Risks
+• Low. You can miss a backup reminder you actually wanted. Sign out or restart Explorer to see the Start change.
+
+How to undo it
+• Tick this tweak and click Revert selected….
+";
+
+const RECALL: &str = "\
+Turns off Recall (local screen snapshots for later search) and Click to Do (on-screen AI actions) when those features are present. The card is hidden on a typical PC that does not have Recall or Click to Do (most machines without a Copilot+ NPU).
+
+What it changes
+• Official WindowsAI policies: HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI\\AllowRecallEnablement=0 (removes Recall; a restart is required), DisableAIDataAnalysis=1 (stops snapshot saving and can delete existing snapshots), and DisableClickToDo=1.
+
+Risks
+• Low when disabling. This tweak does not turn Recall on. A restart is needed to fully remove Recall.
+
+How to undo it
+• Tick this tweak and click Revert selected…. Recorded policy values are restored.
+";
+
+const DESKICONS: &str = "\
+On the Tools tab you can save and restore the positions of icons on the desktop.
+
+Save is read-only for your desktop: it copies HKCU\\Software\\Microsoft\\Windows\\Shell\\Bags\\1\\Desktop (including IconLayouts and related values) and records the current screen resolution and monitor count. Nothing on the desktop is moved. You give the snapshot a name; default names are dated (for example “Saved layout 2026-11-29 09-35”) and do not include account or computer names.
+
+Snapshots are stored under this account’s local app data (not in a shared machine folder).
+
+Restore asks for confirmation, then writes the saved values back and offers an Explorer restart so the icons move. If the current screen resolution or monitor count differs from when the snapshot was saved, you get a warning first: the layout may not look right on a different display setup.
+
+How to undo a restore
+• Restore an earlier snapshot, or rearrange the icons by hand. This tool does not use the tweak Revert button.
+";
+
+const OSS: &str = "\
+Recommended open-source tools (not bundled)
+
+These are independent programs you can download yourself. Tweakinator does not install or bundle them. If a tool changes the same settings as this app (Windows Update, Copilot, widgets, Start search, or ads), use only one tool for those settings, or they can undo each other.
+
+ExplorerPatcher (GPL-2.0) — https://github.com/valinet/ExplorerPatcher
+Restores a Windows 10-style taskbar, Start menu, and classic right-click menu. Download only from that GitHub releases page. Turn off Smart App Control before installing, and do not install it on a PC that runs SentinelOne. Third-party antivirus may flag it because it loads into Explorer; Windows Defender no longer does. A Windows update can break Explorer until a new ExplorerPatcher release is installed.
+
+Open-Shell (MIT) — https://github.com/Open-Shell/Open-Shell-Menu
+A classic Start menu. It does not replace the Windows 11 taskbar, and it overlaps very little with Tweakinator.
+
+Windhawk (GPL-3.0) — https://windhawk.net
+A mod platform. Useful mods include Taskbar height and icon size, Classic context menu on Windows 11, Windows 11 Taskbar Styler, and Windows 11 Start Menu Styler. Mods load into Explorer and can break after a Windows update.
+
+Win11Debloat (MIT) — https://github.com/Raphire/Win11Debloat
+Removes preinstalled apps and can turn off ads, widgets, and related options. It overlaps with Tweakinator’s Copilot, Spotlight, and Start search cards. It is a good complement for app removal this app does not cover, if you do not apply the same tweaks twice.
+
+Chris Titus WinUtil (MIT) — https://github.com/ChrisTitusTech/winutil
+A large toolbox for installing apps and applying tweaks. Its update-disable options overlap and can conflict with Tweakinator’s hard update kill, including WaaSMedic protections. Do not run both update-kill methods on the same PC.
+
+privacy.sexy (AGPL-3.0) — https://privacy.sexy
+A script builder for privacy settings. Overlaps with notifications, Spotlight, and some update-related settings. Review each script before running it.
+
+Sophia Script (MIT) — https://github.com/farag2/Sophia-Script-for-Windows
+A maintained PowerShell toolkit for Windows 10 and Windows 11. Same overlap caution as Win11Debloat.
+
+WuMgr is open source but has not had a release since 2019, so it is not recommended. StartAllBack is paid and closed source (https://startallback.com/). Winaero Tweaker, O&O ShutUp10, and Sordum Windows Update Blocker are freeware and not open source.
+
+A classic File Explorer ribbon is not available as a native Windows 11 setting. If you need the Windows 10 ribbon, ExplorerPatcher or StartAllBack are the usual fallbacks; this app does not bundle them. A true small/short taskbar is also best done with Windhawk or ExplorerPatcher unless your Windows 11 build already has a Settings option for smaller taskbar buttons. Drag and drop to the taskbar already works natively on current Windows 11.
+";
+
+
+const UPDATER: &str = "\
+This app can check whether a newer version is on GitHub and offer to install it. It never installs an update unless you click Update now.
+
+Automatically check for updates
+• On by default. The setting is stored in Tweakinator.ini in the same folder as the app's logs and recorded originals (C:\\ProgramData\\Win10Tweaks), not in the registry. A previous ui.json is migrated once and kept as a fallback.
+• When the box is ticked, the app asks https://api.github.com/repos/primecrew/PrimeCrewTweakinator5000/releases/latest at most once a day, in the background, over HTTPS, with a short timeout and a User-Agent that names this app. Drafts and pre-releases are skipped. If the check fails, nothing is shown.
+• Help > Check for updates… runs the same check now and shows an error if it cannot reach GitHub, or tells you that you already have the latest version.
+
+When a newer version is found
+• A non-blocking banner shows the version and the release notes, with Update now, Skip this version, and Later.
+• Installed copy (the uninstaller key's InstallLocation matches this exe's folder): the matching setup.exe is downloaded to your Temp folder and its SHA256 is checked against the SHA256SUMS.txt file published with that release. If the hash matches, the installer is started (it keeps the existing install location) and this app closes. Settings in Tweakinator.ini and the recorded originals in state.json are not touched.
+• Portable copy: the win64 zip is downloaded and verified the same way, then the running exe is renamed to .old and replaced. The new copy is started, and the .old file is deleted the next time the app starts. If the folder is not writable, the releases page is opened instead and nothing is overwritten.
+
+The hard Windows Update kill does not block this. Its firewall rules apply only to Windows Update services (wuauserv, UsoSvc, WaaSMedicSvc, uhssvc). This app's GitHub check uses ordinary HTTPS and is not one of those services.
+
+If you click Update now while an Apply is running, or while a Clean temp files pass is still in progress, the update waits until that work finishes.
+
+You can turn the automatic check off at any time under Options. This app sends no telemetry.
+";
+
 const START: &str = "\
-PrimeCrew Tweakinator 5000 is a small, offline toolkit for Windows 10. It is meant to be shared with trusted friends, so it is deliberately cautious.
+PrimeCrew Tweakinator 5000 is a small, offline toolkit for Windows 10 and Windows 11. It is meant to be shared with trusted friends, so it is deliberately cautious.
+
+Tweaks are grouped into topic tabs (Updates, Start & Taskbar, Explorer & Desktop, Privacy & Clutter, Cleanup, and Tools). Cards that do not apply to the Windows version that is running are hidden. Windows 11-only cards show a small tag. Apply all still covers every visible, default-on tweak across all tabs, and skips hidden cards and tweaks that are already applied.
 
 Nothing on your PC is changed until you tick the tweaks you want, click Apply, read the list of exact changes, and confirm. Verify is always read-only: it only reports whether each setting is in place. Revert puts recorded originals back.
 
 The app asks for Administrator rights (a UAC prompt) when you start it. Apply, Revert, Temporary allow, and the OneDrive wizard need that. If the header says you are not elevated, right-click the exe and choose Run as administrator.
 
-This app contains no network code and sends no telemetry.
+This app sends no telemetry. The only optional network use is an HTTPS check of GitHub Releases for a newer version of this app (off if you untick Automatically check for updates). The hard Windows Update kill does not block that check.
 
 A typical first use:
 
@@ -327,7 +721,7 @@ Expert mode does not weaken safety. The files check that gates the OneDrive wiza
 ";
 
 const ACTIONS: &str = "\
-Apply, Verify and Revert are the three main actions. They only touch the tweaks you have ticked, except for “Apply all” / “Revert all”.
+Apply, Verify and Revert are the three main actions. They only touch the tweaks you have ticked, except for “Apply all” / “Revert all”. Apply all covers every topic tab, but skips cards that are hidden on this Windows version, opt-in cards you have not ticked (for example SoftwareDistribution cleanup, or “Don’t open .zip files as folders”), and tweaks that are already applied. Verify and the launch check also skip hidden cards.
 
 Already applied check (read-only)
 • When the app opens, after every Apply or Revert, and whenever you click Re-check, the app runs the same read-only checks as Verify for each tweak, in the background. The window stays usable and each tweak shows “Checking…” until it is done. Nothing is ever written during this check.
@@ -412,7 +806,7 @@ What it changes (when “policy values only” is off)
 • No phone home: DoNotConnectToWindowsUpdateInternetLocations and DisableWindowsUpdateAccess. Microsoft documents that both of these only apply when an intranet update server is set, so WUServer and WUStatusServer are pointed at {DEAD_WSUS} (a local address that serves nothing) and UseWUServer is turned on. Delivery Optimization is set to mode 99.
 • Services wuauserv, UsoSvc, WaaSMedicSvc and uhssvc (if installed) are set to Disabled and stopped. If a normal write is refused, the app takes ownership of the WaaSMedicSvc service registry key only — never a file or binary — and adds a deny entry so SYSTEM cannot change values on that one key. The original owner and permissions are saved so Revert can put them back.
 • Scheduled tasks under WaaSMedic, UpdateOrchestrator and WindowsUpdate are disabled. If Windows refuses the change even for an administrator, a temporary SYSTEM helper task is used, then removed.
-• Outbound firewall rules block those update services: {FW_RULES}.
+• Outbound firewall rules block those update services: {FW_RULES}. They are scoped to those Windows Update services (and their binaries) only. They do not block this app from checking GitHub for its own updates, and they do not block ordinary HTTPS.
 
 If you tick “Updates: policy values only”, only the basic policy values are written. The no-phone-home policies, services, tasks, key lock and firewall rules are skipped.
 
@@ -473,7 +867,7 @@ How to undo it
 ";
 
 const WIN11: &str = "\
-This tweak pins the PC to Windows 10, version 22H2 (the final Windows 10 release) and blocks a Windows 11 upgrade offer.
+This tweak pins the PC to Windows 10, version 22H2 (the final Windows 10 release) and blocks a Windows 11 upgrade offer. It is hidden when the app is running on Windows 11; use “Pin to installed Windows 11 version” instead.
 
 What it changes
 • TargetReleaseVersion is turned on, ProductVersion is set to Windows 10, and TargetReleaseVersionInfo is set to 22H2.
@@ -494,7 +888,8 @@ const COPILOT: &str = "\
 This tweak removes the Copilot app and sets policies so it is less likely to come back.
 
 What it changes
-• Policies that turn off Windows Copilot for this user and for the machine, hide the taskbar Copilot button, and turn off the Edge Copilot sidebar.
+• The taskbar Copilot button is hidden (ShowCopilotButton=0), and the Edge Copilot sidebar is turned off.
+• TurnOffWindowsCopilot is still written as a best-effort legacy policy. It does not control the standalone Microsoft Copilot app on Windows 11 25H2/26H2, so this tweak also removes that app. The old policy alone is not enough.
 • Running Copilot processes are stopped.
 • The Microsoft.Copilot app is removed for all users and as a provisioned package. Unless you tick “Copilot: keep Microsoft 365 (OfficeHub) app”, the Microsoft 365 (OfficeHub) app is removed the same way.
 • A Deprovisioned key is written so a later Windows or Store update is less likely to put Copilot back.
@@ -513,7 +908,7 @@ This tweak turns off Windows Spotlight on the lock screen, suggestion tips, the 
 What it changes
 • Per-user Content Delivery Manager values that control rotating lock-screen pictures, fun facts, and suggested apps and tips.
 • CloudContent policies for Spotlight and consumer features. Microsoft scopes several of these to Enterprise and Education. On Windows 10 Pro the Content Delivery Manager values do the real work, and Verify may report WARN on those CloudContent policies — that is expected.
-• Policies and settings for news and interests, widgets (including the taskbar widgets button), and search highlights. The Windows 11-only widgets values (the taskbar widgets button and widgets on the lock screen) are skipped on Windows 10, with no error. News and interests is turned off by a policy; a related per-user taskbar value is often locked by Windows and is not treated as a failure.
+• Policies and settings for news and interests, widgets (including the taskbar widgets button), and search highlights (including the per-user IsDynamicSearchBoxEnabled value). The Windows 11-only widgets values are skipped on Windows 10, with no error. The reliable switch for Widgets is the AllowNewsAndInterests policy. The per-user TaskbarDa value is often locked by Windows (UCPD.sys on 24H2 and later) and is not treated as a failure if the policy is already in place.
 
 Risks
 • The lock screen will no longer show Spotlight pictures and tips. The news/widgets flyout and the widgets button are turned off.
@@ -808,7 +1203,7 @@ Pending reboot
 • If Windows is waiting for a reboot (for example after an update), finish that reboot first. A pending reboot can make service and file changes fail, and SoftwareDistribution cleanup will refuse to run unless you override it.
 
 Windows version
-• This toolkit is built for Windows 10. If it is running on Windows 11, you will see a warning. You can still continue, but some settings differ, and Windows 11-only values are used only there.
+• Windows 10 and Windows 11 are both supported. Cards that do not apply to the running version are hidden. Windows 11-only cards show a small tag.
 
 Every item has a Help link. If something in the list looks wrong, read the matching topic and fix it yourself — the check will not change it for you.
 ";

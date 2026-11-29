@@ -63,6 +63,8 @@ pub struct Opts {
     pub keep_m365: bool,
     pub restore_point: bool,
     pub force_cleanup: bool,
+    /// Optional Explorer restart after Apply, for taskbar/Explorer tweaks. Off by default.
+    pub restart_explorer: bool,
 }
 
 pub struct Log {
@@ -794,6 +796,215 @@ pub fn restore_point(log: &mut Log) -> bool {
     }
 }
 
+const WU_POL: &str = r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate";
+const PIN_INFO: &str = "TargetReleaseVersionInfo";
+const PIN_STATE: &str = "PIN|Win11";
+
+fn apply_pin_version(log: &mut Log) {
+    apply_reg(log, Cat::PinWin11);
+    let dv = sys::display_version();
+    if dv.trim().is_empty() {
+        log.error(Cat::PinWin11, "DisplayVersion", "couldn't read", "the Windows DisplayVersion (for example 25H2) is missing, so the pin was not written");
+        return;
+    }
+    if dv.eq_ignore_ascii_case("24H2") {
+        log.w(Lvl::Warn, "Windows 11 24H2 Home and Pro reached end of updates on 13 October 2026. Pinning 24H2 does not invent security updates.");
+    }
+    if sys::is_home_edition() {
+        log.w(Lvl::Warn, "This PC is Windows 11 Home. The official version pin may be ignored. The Pause updates slider, or (in Expert mode) the hard update kill, are fallbacks.");
+    }
+    let target = format!("{WU_POL}\\{PIN_INFO}");
+    let cur = sys::reg_get(WU_POL, PIN_INFO);
+    if matches!(&cur, Cur::S(s) if s == &dv) {
+        record_once(PIN_STATE, obj(json!({"Category": "PinWin11", "Kind": "Pin", "PinnedVersion": dv})));
+        log.w(Lvl::Skip, format!("{target} already = {dv}"));
+        return;
+    }
+    let (existed, kind, value) = match &cur {
+        Cur::Absent => (false, Value::Null, Value::Null),
+        Cur::D(v) => (true, json!("DWord"), json!(v)),
+        Cur::S(s) => (true, json!("String"), json!(s)),
+        Cur::Other(k) => (true, json!(k), Value::Null),
+    };
+    record_once(
+        &format!("REG|{WU_POL}|{PIN_INFO}"),
+        obj(json!({"Category": "PinWin11", "Kind": "Registry", "Path": WU_POL, "Name": PIN_INFO, "Existed": existed, "ValueKind": kind, "Value": value})),
+    );
+    record_once(PIN_STATE, obj(json!({"Category": "PinWin11", "Kind": "Pin", "PinnedVersion": dv})));
+    match sys::reg_set_string(WU_POL, PIN_INFO, &dv) {
+        Ok(()) => log.w(Lvl::Set, format!("{target} : {} -> {dv} (String)", cur.show())),
+        Err(e) => log.error(Cat::PinWin11, &target, "couldn't write", &e),
+    }
+}
+
+fn pinned_version() -> Option<String> {
+    load_state().get(PIN_STATE).and_then(|e| e["PinnedVersion"].as_str().map(|s| s.to_string()))
+}
+
+fn pin_info_matches() -> bool {
+    match sys::reg_get(WU_POL, PIN_INFO) {
+        Cur::S(s) if !s.is_empty() => {
+            if let Some(p) = pinned_version() {
+                s == p
+            } else {
+                s == sys::display_version()
+            }
+        }
+        _ => false,
+    }
+}
+
+fn apply_classic_menu(log: &mut Log) {
+    for key in CLASSIC_MENU_KEYS {
+        let existed = sys::key_exists(key);
+        let cur = sys::reg_get(key, "");
+        if existed && matches!(cur, Cur::S(ref s) if s.is_empty()) {
+            log.w(Lvl::Skip, format!("{key}\\(default) already empty"));
+            continue;
+        }
+        let prev = match &cur {
+            Cur::S(s) => json!(s),
+            _ => Value::Null,
+        };
+        record_once(
+            &format!("KEY|{key}"),
+            obj(json!({"Category": "ClassicMenu", "Kind": "ClassicMenuKey", "Path": key, "Existed": existed, "Default": prev})),
+        );
+        if let Err(e) = sys::reg_create_key(key) {
+            log.error(Cat::ClassicMenu, key, "couldn't create", &e);
+            continue;
+        }
+        match sys::reg_set_string(key, "", "") {
+            Ok(()) => log.w(Lvl::Set, format!("{key}\\(default) : {} -> \"\" (empty)", cur.show())),
+            Err(e) => log.error(Cat::ClassicMenu, key, "couldn't write", &e),
+        }
+    }
+    log.w(Lvl::Info, "Restart Explorer to see the classic right-click menu. This workaround may break after a Windows update.");
+}
+
+fn classic_menu_ok() -> bool {
+    CLASSIC_MENU_KEYS.iter().all(|key| sys::key_exists(key) && matches!(sys::reg_get(key, ""), Cur::S(ref s) if s.is_empty()))
+}
+
+fn revert_classic_menu(log: &mut Log) {
+    let st = load_state();
+    for key in CLASSIC_MENU_KEYS {
+        let id = format!("KEY|{key}");
+        match st.get(&id) {
+            Some(e) if e["Existed"].as_bool() == Some(true) => {
+                if let Some(prev) = e["Default"].as_str() {
+                    match sys::reg_set_string(key, "", prev) {
+                        Ok(()) => log.w(Lvl::Set, format!("{key}\\(default) : restored original")),
+                        Err(e) => log.error(Cat::ClassicMenu, key, "couldn't restore", &e),
+                    }
+                }
+                forget(&id);
+            }
+            Some(_) => {
+                match sys::reg_delete_key(key) {
+                    Ok(()) => log.w(Lvl::Set, format!("{key} : present -> deleted (created by this app)")),
+                    Err(e) => log.error(Cat::ClassicMenu, key, "couldn't remove", &e),
+                }
+                // If the parent CLSID key is now empty, leave it; delete_subkey_all on InprocServer32 is enough.
+                forget(&id);
+            }
+            None => {
+                if classic_key_is_ours(key) {
+                    match sys::reg_delete_key(key) {
+                        Ok(()) => log.w(Lvl::Set, format!("{key} : present -> deleted [no recorded original; empty key removed]")),
+                        Err(e) => log.error(Cat::ClassicMenu, key, "couldn't remove", &e),
+                    }
+                } else {
+                    log.w(Lvl::Skip, format!("{key} not created by this kit; left alone"));
+                }
+            }
+        }
+    }
+}
+
+fn classic_key_is_ours(key: &str) -> bool {
+    sys::key_exists(key) && matches!(sys::reg_get(key, ""), Cur::S(ref s) if s.is_empty())
+}
+
+fn apply_zip_folders(log: &mut Log) {
+    match sys::archive_app_registered() {
+        Some(app) => log.w(Lvl::Info, format!("Another archive app is registered ({app}), so .zip files can still be opened.")),
+        None => log.w(Lvl::Warn, "No other archive app (for example 7-Zip, NanaZip, PeaZip, WinRAR, or Bandizip) is registered. After this tweak, this account may have no way to open .zip files until you install one. The system Compressed Folder component is not deleted."),
+    }
+    let key = ZIP_CLSID_KEY;
+    let existed = sys::key_exists(key);
+    let cur = sys::reg_get(key, "");
+    if existed && matches!(cur, Cur::S(ref s) if s.is_empty()) {
+        log.w(Lvl::Skip, format!("{key}\\(default) already empty"));
+        return;
+    }
+    let prev = match &cur {
+        Cur::S(s) => json!(s),
+        _ => Value::Null,
+    };
+    record_once(
+        &format!("KEY|{key}"),
+        obj(json!({"Category": "ZipFolders", "Kind": "ZipOverride", "Path": key, "Existed": existed, "Default": prev})),
+    );
+    if let Err(e) = sys::reg_create_key(key) {
+        log.error(Cat::ZipFolders, key, "couldn't create", &e);
+        return;
+    }
+    match sys::reg_set_string(key, "", "") {
+        Ok(()) => log.w(Lvl::Set, format!("{key}\\(default) : {} -> \"\" (per-user override; HKLM CompressedFolder CLSID not changed)", cur.show())),
+        Err(e) => log.error(Cat::ZipFolders, key, "couldn't write", &e),
+    }
+}
+
+fn zip_folders_ok() -> bool {
+    sys::key_exists(ZIP_CLSID_KEY) && matches!(sys::reg_get(ZIP_CLSID_KEY, ""), Cur::S(ref s) if s.is_empty())
+}
+
+fn revert_zip_folders(log: &mut Log) {
+    let key = ZIP_CLSID_KEY;
+    let id = format!("KEY|{key}");
+    let st = load_state();
+    match st.get(&id) {
+        Some(e) if e["Existed"].as_bool() == Some(true) => {
+            if let Some(prev) = e["Default"].as_str() {
+                match sys::reg_set_string(key, "", prev) {
+                    Ok(()) => log.w(Lvl::Set, format!("{key}\\(default) : restored original")),
+                    Err(e) => log.error(Cat::ZipFolders, key, "couldn't restore", &e),
+                }
+            }
+            forget(&id);
+        }
+        Some(_) | None => {
+            if sys::key_exists(key) {
+                match sys::reg_delete_key(key) {
+                    Ok(()) => log.w(Lvl::Set, format!("{key} : present -> deleted (per-user override removed; system zip support is unchanged)")),
+                    Err(e) => log.error(Cat::ZipFolders, key, "couldn't remove", &e),
+                }
+            }
+            forget(&id);
+        }
+    }
+}
+
+fn maybe_restart_explorer(log: &mut Log, cats: &[Cat], o: Opts) {
+    if !o.restart_explorer {
+        return;
+    }
+    if !cats.iter().any(|c| c.wants_explorer_restart()) {
+        return;
+    }
+    match sys::restart_explorer() {
+        Ok(()) => {
+            log.w(Lvl::Set, "Explorer : running -> restarted (optional Apply option)");
+            if sys::is_admin() {
+                log.w(Lvl::Info, "This app is running as Administrator, so Explorer may have come back elevated. If that causes trouble, sign out or start Explorer from the Task Manager.");
+            }
+        }
+        Err(e) => log.w(Lvl::Warn, format!("Explorer could not be restarted automatically ({e})")),
+    }
+}
+
+
 pub fn apply(log: &mut Log, cats: &[Cat], o: Opts) {
     log.w(Lvl::Info, format!("OS: {}", sys::os_summary()));
     log.w(Lvl::Info, LOG_LEGEND);
@@ -842,9 +1053,16 @@ pub fn apply(log: &mut Log, cats: &[Cat], o: Opts) {
                 log.w(Lvl::Info, "The 'Let's finish setting up your device' prompt may already be on screen; it should stay away after a sign-out or the next time Windows would have shown it.");
             }
             Cat::GodMode => godmode(log),
+            Cat::PinWin11 => apply_pin_version(log),
+            Cat::ExcludeDrivers | Cat::PauseUpdates | Cat::StartLeft | Cat::TaskbarSearch | Cat::TaskView | Cat::StartReco | Cat::TaskbarCombine | Cat::EndTask | Cat::SnapFlyout | Cat::ExplorerThisPC | Cat::ExplorerGallery | Cat::AccountNags | Cat::Recall => {
+                apply_reg(log, c);
+            }
+            Cat::ClassicMenu => apply_classic_menu(log),
+            Cat::ZipFolders => apply_zip_folders(log),
             Cat::OneDrive => {} // never via Apply: only the OneDrive wizard (Cat::ALL excludes it)
         }
     }
+    maybe_restart_explorer(log, cats, o);
     let e = log.errors;
     if e == 0 {
         log.w(Lvl::Info, "Apply finished. Everything worked. Reboot, then Verify.");
@@ -1098,13 +1316,15 @@ fn dir_size(p: &std::path::Path) -> u64 {
 }
 
 // ---------------- verify (read-only) ----------------
-pub fn verify(log: &mut Log) {
+pub fn verify(log: &mut Log, ctx: ViewCtx) {
     let os = sys::os_summary();
     log.w(Lvl::Info, format!("OS: {os}"));
-    if os.contains("| 22H2 |") {
+    if ctx.is_windows_11() {
+        log.w(Lvl::Info, format!("OS is Windows 11 (build {})", ctx.build));
+    } else if os.contains("| 22H2 |") {
         log.w(Lvl::Pass, "OS version 22H2");
     } else {
-        log.warn_v("OS is not 22H2; kit targets Windows 10 22H2");
+        log.warn_v("OS is not 22H2; kit targets Windows 10 22H2 or Windows 11");
     }
     let mode = mode_policy_only();
     let hard = mode != Some(true);
@@ -1121,6 +1341,9 @@ pub fn verify(log: &mut Log) {
     }
     let od_applied = crate::onedrive::removal_recorded();
     for it in REG {
+        if !it.cat.is_visible(ctx) {
+            continue;
+        }
         let cur = sys::reg_get(it.path, it.name);
         let t = format!("[{}] {}\\{}", it.cat.id(), it.path, it.name);
         if it.min_build > 0 && sys::os_build() < it.min_build {
@@ -1152,6 +1375,7 @@ pub fn verify(log: &mut Log) {
             log.w(Lvl::Fail, format!("{t} expected {}, found {}", it.val.text(), cur.show()));
         }
     }
+    if Cat::Updates.is_visible(ctx) {
     for (s, _, _) in SERVICES {
         let lifted = temp.is_some() && TEMP_LIFT_SERVICES.contains(s);
         match svc_start(s) {
@@ -1209,6 +1433,8 @@ pub fn verify(log: &mut Log) {
         (true, v) => log.w(Lvl::Fail, format!("[Updates] WU agent NotificationLevel = {v} (1 = disabled)")),
         _ => log.warn_v("[Updates] WU agent NotificationLevel: could not query"),
     }
+    }
+    if Cat::Copilot.is_visible(ctx) {
     let (_, out) = sys::ps("Get-AppxPackage -AllUsers -Name '*Copilot*' | ForEach-Object { $_.PackageFullName }");
     let pk: Vec<&str> = out.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     if pk.is_empty() {
@@ -1245,6 +1471,8 @@ pub fn verify(log: &mut Log) {
     } else {
         log.w(Lvl::Fail, format!("[Copilot] Running: {running:?}"));
     }
+    }
+    if Cat::GodMode.is_visible(ctx) {
     let found = existing_godmode_folders();
     if found.is_empty() {
         log.w(Lvl::Fail, "[GodMode] no God Mode folder on the Desktop or Public Desktop");
@@ -1253,6 +1481,7 @@ pub fn verify(log: &mut Log) {
             log.w(Lvl::Pass, format!("[GodMode] {} exists", p.display()));
         }
     }
+    }
     crate::onedrive::verify_status(log, false);
     let (_, hf) = sys::ps("Get-HotFix | Sort-Object InstalledOn -Descending | Select-Object -First 5 | ForEach-Object { \"$($_.HotFixID)  $($_.Description)  $($_.InstalledOn)\" }");
     log.w(Lvl::Info, "Last 5 updates (Get-HotFix):");
@@ -1260,6 +1489,28 @@ pub fn verify(log: &mut Log) {
         log.w(Lvl::Info, format!("  {}", l.trim()));
     }
     log.w(Lvl::Info, "gpresult /r lists GPOs only; registry-written local policy will not appear there as an applied GPO.");
+    if Cat::PinWin11.is_visible(ctx) {
+        let t = format!("[{}] {WU_POL}\\{PIN_INFO}", Cat::PinWin11.id());
+        if pin_info_matches() {
+            log.w(Lvl::Pass, format!("{t} = {}", sys::reg_get(WU_POL, PIN_INFO).show()));
+        } else {
+            log.w(Lvl::Fail, format!("{t} now {}", sys::reg_get(WU_POL, PIN_INFO).show()));
+        }
+    }
+    if Cat::ClassicMenu.is_visible(ctx) {
+        if classic_menu_ok() {
+            log.w(Lvl::Pass, "[ClassicMenu] both per-user InprocServer32 keys are present (empty default)");
+        } else {
+            log.w(Lvl::Fail, "[ClassicMenu] the classic context-menu keys are not in place");
+        }
+    }
+    if Cat::ZipFolders.is_visible(ctx) {
+        if zip_folders_ok() {
+            log.w(Lvl::Pass, "[ZipFolders] per-user CompressedFolder CLSID override is in place");
+        } else {
+            log.w(Lvl::Fail, "[ZipFolders] the per-user zip-folder override is not in place");
+        }
+    }
     let [p, f, w] = log.counts;
     log.w(Lvl::Info, format!("PASS {p}  FAIL {f}  WARN {w}"));
     log.done(format!("Verify: PASS {p} FAIL {f} WARN {w}"));
@@ -1319,21 +1570,24 @@ fn short_reg(it: &RegItem) -> String {
 /// The same read-only checks as Verify, tallied per tweak, without writing anything: no log file, no state.json,
 /// no registry or service changes. Everything that needs Administrator rights is reported as unknown (not as
 /// missing) when the app is not elevated or the query fails. Cleanup and OneDrive are not checked.
-pub fn check_states(admin: bool) -> Vec<(Cat, CatCheck)> {
+pub fn check_states(admin: bool, ctx: ViewCtx) -> Vec<(Cat, CatCheck)> {
     let build = sys::os_build();
     let mode = mode_policy_only();
     let hard = mode != Some(true);
     let temp = temp_allow_state();
-    let mut tallies: Vec<(Cat, Tally)> = Cat::ALL.iter().copied().filter(|c| c.has_state()).map(|c| (c, Tally::default())).collect();
+    let mut tallies: Vec<(Cat, Tally)> = Cat::ALL.iter().copied().filter(|c| c.has_state() && c.is_visible(ctx)).map(|c| (c, Tally::default())).collect();
     fn t(v: &mut [(Cat, Tally)], c: Cat) -> &mut Tally {
         &mut v.iter_mut().find(|(k, _)| *k == c).expect("stateful category").1
     }
     const NEEDS_ADMIN: &str = "needs Administrator rights to read";
 
-    if temp.is_some() {
+    if temp.is_some() && Cat::Updates.is_visible(ctx) {
         t(&mut tallies, Cat::Updates).fail("updates are temporarily allowed (use Restore update kill)");
     }
     for it in REG {
+        if !it.cat.is_visible(ctx) {
+            continue;
+        }
         let cur = sys::reg_get(it.path, it.name);
         match reg_check(it, &cur, build, hard) {
             Some(true) => t(&mut tallies, it.cat).pass(),
@@ -1341,7 +1595,28 @@ pub fn check_states(admin: bool) -> Vec<(Cat, CatCheck)> {
             None => {}
         }
     }
-    {
+    if Cat::PinWin11.is_visible(ctx) {
+        if pin_info_matches() {
+            t(&mut tallies, Cat::PinWin11).pass();
+        } else {
+            t(&mut tallies, Cat::PinWin11).fail("WindowsUpdate\\TargetReleaseVersionInfo");
+        }
+    }
+    if Cat::ClassicMenu.is_visible(ctx) {
+        if classic_menu_ok() {
+            t(&mut tallies, Cat::ClassicMenu).pass();
+        } else {
+            t(&mut tallies, Cat::ClassicMenu).fail("classic context menu keys");
+        }
+    }
+    if Cat::ZipFolders.is_visible(ctx) {
+        if zip_folders_ok() {
+            t(&mut tallies, Cat::ZipFolders).pass();
+        } else {
+            t(&mut tallies, Cat::ZipFolders).fail("per-user zip-folder override");
+        }
+    }
+    if Cat::Updates.is_visible(ctx) {
         let u = t(&mut tallies, Cat::Updates);
         for (s, _, _) in SERVICES {
             match svc_start(s) {
@@ -1389,7 +1664,7 @@ pub fn check_states(admin: bool) -> Vec<(Cat, CatCheck)> {
             if nl.trim() == "1" { u.pass() } else { u.fail("update agent is not set to 'disabled'") }
         } // an unreadable agent is only a WARN in Verify, so it does not change the result here either
     }
-    {
+    if Cat::Copilot.is_visible(ctx) {
         let c = t(&mut tallies, Cat::Copilot);
         if !admin {
             c.unknown(format!("installed apps {NEEDS_ADMIN}"));
@@ -1429,7 +1704,7 @@ pub fn check_states(admin: bool) -> Vec<(Cat, CatCheck)> {
             c.unknown("running processes could not be read");
         }
     }
-    {
+    if Cat::GodMode.is_visible(ctx) {
         let g = t(&mut tallies, Cat::GodMode);
         if existing_godmode_folders().is_empty() {
             g.fail("God Mode folder is not on the Desktop or Public Desktop")
@@ -1552,6 +1827,18 @@ pub fn revert(log: &mut Log, cats: &[Cat]) {
     if cats.contains(&Cat::GodMode) {
         revert_godmode(log);
     }
+    if cats.contains(&Cat::ClassicMenu) {
+        revert_classic_menu(log);
+    }
+    if cats.contains(&Cat::ZipFolders) {
+        revert_zip_folders(log);
+    }
+    if cats.contains(&Cat::PinWin11) {
+        // TargetReleaseVersionInfo is not in REG; revert the recorded value.
+        let it = RegItem { cat: Cat::PinWin11, path: WU_POL, name: PIN_INFO, val: Val::S(""), level: Level::Core, min_build: 0, covered_by: None };
+        revert_reg_item(log, &it);
+        forget(PIN_STATE);
+    }
     let e = log.errors;
     if e == 0 {
         log.w(Lvl::Info, "Revert finished. Reboot. Revert cannot recreate an unknown earlier state perfectly.");
@@ -1625,13 +1912,18 @@ mod check_tests {
         let state = state_path();
         let log_dir = root_dir().join("Logs");
         let before = (state.exists(), std::fs::read_dir(&log_dir).map(|d| d.count()).unwrap_or(0));
-        let res = check_states(false);
+        let ctx = ViewCtx { build: sys::os_build(), expert: true, home: sys::is_home_edition(), recall: true };
+        let res = check_states(false, ctx);
         let after = (state.exists(), std::fs::read_dir(&log_dir).map(|d| d.count()).unwrap_or(0));
         assert_eq!(before, after, "the check must not create state.json or log files");
         let cats: Vec<Cat> = res.iter().map(|(c, _)| *c).collect();
         assert!(!cats.contains(&Cat::Cleanup) && !cats.contains(&Cat::OneDrive));
-        for c in [Cat::Updates, Cat::Notifications, Cat::BlockWin11, Cat::Copilot, Cat::Spotlight, Cat::StartSearch, Cat::Scoobe, Cat::GodMode] {
-            assert!(cats.contains(&c), "{c:?} missing");
+        for c in Cat::ALL {
+            if c.has_state() && c.is_visible(ctx) {
+                assert!(cats.contains(&c), "{c:?} missing");
+            } else {
+                assert!(!cats.contains(&c), "{c:?} should be skipped");
+            }
         }
         // Not elevated: Copilot's app list cannot be read, so it can never claim Applied.
         let copilot = res.iter().find(|(c, _)| *c == Cat::Copilot).unwrap();

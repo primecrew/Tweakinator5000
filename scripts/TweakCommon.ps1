@@ -404,8 +404,8 @@ function Get-TweakManifest {
         @('BlockWin11', $WU, 'DisableOSUpgrade', 'DWord', 1, 'Core'),
         @('BlockWin11', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\OSUpgrade', 'AllowOSUpgrade', 'DWord', 0, 'Core'),
         @('BlockWin11', 'HKLM:\SOFTWARE\Policies\Microsoft\WindowsStore', 'DisableOSUpgrade', 'DWord', 1, 'Core'),
-        @('Copilot', 'HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot', 'TurnOffWindowsCopilot', 'DWord', 1, 'Core'),
-        @('Copilot', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot', 'TurnOffWindowsCopilot', 'DWord', 1, 'Core'),
+        @('Copilot', 'HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot', 'TurnOffWindowsCopilot', 'DWord', 1, 'BestEffort'),
+        @('Copilot', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot', 'TurnOffWindowsCopilot', 'DWord', 1, 'BestEffort'),
         @('Copilot', $adv, 'ShowCopilotButton', 'DWord', 0, 'Core'),
         @('Copilot', 'HKLM:\SOFTWARE\Policies\Microsoft\Edge', 'HubsSidebarEnabled', 'DWord', 0, 'Core')
     )
@@ -430,6 +430,7 @@ function Get-TweakManifest {
         @('Spotlight', 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh', 'DisableWidgetsOnLockScreen', 'DWord', 1, 'BestEffort'),
         @('Spotlight', $adv, 'TaskbarDa', 'DWord', 0, 'BestEffort'),
         @('Spotlight', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search', 'EnableDynamicContentInWSB', 'DWord', 0, 'Core'),
+        @('Spotlight', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\SearchSettings', 'IsDynamicSearchBoxEnabled', 'DWord', 0, 'Core'),
         # Start search (no Bing / web results). AllowCloudSearch is omitted so OneDrive/SharePoint files stay searchable.
         # Search highlights stay on the Spotlight card above.
         @('StartSearch', 'HKCU:\Software\Policies\Microsoft\Windows\Explorer', 'DisableSearchBoxSuggestions', 'DWord', 1, 'Core'),
@@ -440,7 +441,32 @@ function Get-TweakManifest {
         @('StartSearch', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search', 'CortanaConsent', 'DWord', 0, 'Core'),
         @('StartSearch', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\SearchSettings', 'IsGlobalWebSearchProviderToggleEnabled', 'DWord', 0, 'Core', 22000),
         @('Scoobe', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement', 'ScoobeSystemSettingEnabled', 'DWord', 0, 'Core'),
-        @('Scoobe', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager', 'SubscribedContent-310093Enabled', 'DWord', 0, 'Core')
+        @('Scoobe', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager', 'SubscribedContent-310093Enabled', 'DWord', 0, 'Core'),
+        # Pin TargetReleaseVersionInfo is written at Apply from DisplayVersion (not a fixed string).
+        @('PinWin11', $WU, 'TargetReleaseVersion', 'DWord', 1, 'Core', 22000),
+        @('PinWin11', $WU, 'ProductVersion', 'String', 'Windows 11', 'Core', 22000),
+        @('ExcludeDrivers', $WU, 'ExcludeWUDriversInQualityUpdate', 'DWord', 1, 'Core'),
+        @('PauseUpdates', 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings', 'FlightSettingsMaxPauseDays', 'DWord', 365, 'BestEffort'),
+        @('StartLeft', $adv, 'TaskbarAl', 'DWord', 0, 'Core', 22000),
+        @('TaskbarSearch', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search', 'SearchboxTaskbarMode', 'DWord', 0, 'Core'),
+        @('TaskView', $adv, 'ShowTaskViewButton', 'DWord', 0, 'Core'),
+        @('StartReco', $adv, 'Start_IrisRecommendations', 'DWord', 0, 'Core', 22000),
+        @('StartReco', $adv, 'Start_Layout', 'DWord', 1, 'Core', 22000),
+        @('StartReco', 'HKCU:\Software\Policies\Microsoft\Windows\Explorer', 'HideRecommendedSection', 'DWord', 1, 'BestEffort', 26100),
+        @('TaskbarCombine', $adv, 'TaskbarGlomLevel', 'DWord', 2, 'Core'),
+        @('TaskbarCombine', $adv, 'MMTaskbarGlomLevel', 'DWord', 2, 'Core'),
+        @('EndTask', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings', 'TaskbarEndTask', 'DWord', 1, 'Core', 22000),
+        @('SnapFlyout', $adv, 'EnableSnapAssistFlyout', 'DWord', 0, 'Core', 22000),
+        @('ExplorerThisPC', $adv, 'LaunchTo', 'DWord', 1, 'Core'),
+        @('ExplorerThisPC', $adv, 'UseCompactMode', 'DWord', 1, 'Core'),
+        @('ExplorerThisPC', $adv, 'HideFileExt', 'DWord', 0, 'Core'),
+        @('ExplorerGallery', 'HKCU:\Software\Classes\CLSID\{f874310e-b6b7-47dc-bc84-b9e6b38f5903}', 'System.IsPinnedToNameSpaceTree', 'DWord', 0, 'BestEffort', 22000),
+        @('ExplorerGallery', 'HKCU:\Software\Classes\CLSID\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}', 'System.IsPinnedToNameSpaceTree', 'DWord', 0, 'BestEffort', 22000),
+        @('AccountNags', $adv, 'Start_AccountNotifications', 'DWord', 0, 'Core', 22000),
+        @('AccountNags', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Notifications\Settings\Windows.SystemToast.BackupReminder', 'Enabled', 'DWord', 0, 'Core'),
+        @('Recall', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', 'AllowRecallEnablement', 'DWord', 0, 'Core', 22000),
+        @('Recall', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', 'DisableAIDataAnalysis', 'DWord', 1, 'Core', 22000),
+        @('Recall', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', 'DisableClickToDo', 'DWord', 1, 'Core', 22000)
     )
     foreach ($r in $m) {
         $mb = 0
