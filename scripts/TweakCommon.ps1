@@ -316,6 +316,43 @@ function Disable-TweakTaskFolder {
     foreach ($t in $tasks) { Disable-TweakTask -TaskPath $t.TaskPath -TaskName $t.TaskName -Category $Category -Force:$Force }
 }
 
+
+$script:GodModeClsid = '{ED7BA470-8E54-465E-825C-99712043E01C}'
+$script:GodModeName  = "God Mode.$($script:GodModeClsid)"
+
+function Test-GodModeFolderName {
+    param([string]$Name)
+    if (-not $Name) { return $false }
+    $id = $script:GodModeClsid
+    $n = $Name.Trim()
+    return $n.Equals($id, [StringComparison]::OrdinalIgnoreCase) -or $n.EndsWith(".$id", [StringComparison]::OrdinalIgnoreCase)
+}
+
+function Get-UserDesktopPath {
+    $d = [Environment]::GetFolderPath('Desktop')
+    if ($d) { return $d }
+    return (Join-Path $env:USERPROFILE 'Desktop')
+}
+
+function Get-PublicDesktopPath {
+    $p = [Environment]::GetFolderPath('CommonDesktopDirectory')
+    if ($p) { return $p }
+    if ($env:PUBLIC) { return (Join-Path $env:PUBLIC 'Desktop') }
+    return 'C:\Users\Public\Desktop'
+}
+
+function Get-GodModeFolders {
+    $found = New-Object System.Collections.Generic.List[string]
+    $dirs = @((Get-UserDesktopPath), (Get-PublicDesktopPath)) | Where-Object { $_ } | Select-Object -Unique
+    foreach ($dir in $dirs) {
+        if (-not (Test-Path -LiteralPath $dir)) { continue }
+        Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue |
+            Where-Object { $_.PSIsContainer -and (Test-GodModeFolderName $_.Name) } |
+            ForEach-Object { $found.Add($_.FullName) }
+    }
+    return $found
+}
+
 function Get-OsSummary {
     $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
     return [pscustomobject]@{
@@ -323,6 +360,7 @@ function Get-OsSummary {
         EditionID      = $cv.EditionID
         DisplayVersion = $cv.DisplayVersion
         Build          = ('{0}.{1}' -f $cv.CurrentBuild, $cv.UBR)
+        CurrentBuild   = [int]$cv.CurrentBuild
     }
 }
 
@@ -359,7 +397,7 @@ function Get-TweakManifest {
         @('Notifications', $WU, 'SetUpdateNotificationLevel', 'DWord', 1, 'Core'),
         @('Notifications', $WU, 'UpdateNotificationLevel', 'DWord', 2, 'Core'),
         @('Notifications', 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings', 'RestartNotificationsAllowed2', 'DWord', 0, 'BestEffort'),
-        @('Notifications', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement', 'ScoobeSystemSettingEnabled', 'DWord', 0, 'Core'),
+        # ScoobeSystemSettingEnabled is on the Scoobe card (not duplicated here).
         @('BlockWin11', $WU, 'TargetReleaseVersion', 'DWord', 1, 'Core'),
         @('BlockWin11', $WU, 'ProductVersion', 'String', 'Windows 10', 'Core'),
         @('BlockWin11', $WU, 'TargetReleaseVersionInfo', 'String', '22H2', 'Core'),
@@ -371,7 +409,8 @@ function Get-TweakManifest {
         @('Copilot', $adv, 'ShowCopilotButton', 'DWord', 0, 'Core'),
         @('Copilot', 'HKLM:\SOFTWARE\Policies\Microsoft\Edge', 'HubsSidebarEnabled', 'DWord', 0, 'Core')
     )
-    foreach ($n in 'RotatingLockScreenEnabled','RotatingLockScreenOverlayEnabled','SubscribedContent-338387Enabled','SubscribedContent-338388Enabled','SubscribedContent-338389Enabled','SubscribedContent-338393Enabled','SubscribedContent-353694Enabled','SubscribedContent-353696Enabled','SubscribedContent-310093Enabled','SystemPaneSuggestionsEnabled','SoftLandingEnabled','SilentInstalledAppsEnabled','PreInstalledAppsEnabled','OemPreInstalledAppsEnabled') {
+    foreach ($n in 'RotatingLockScreenEnabled','RotatingLockScreenOverlayEnabled','SubscribedContent-338387Enabled','SubscribedContent-338388Enabled','SubscribedContent-338389Enabled','SubscribedContent-338393Enabled','SubscribedContent-353694Enabled','SubscribedContent-353696Enabled','SystemPaneSuggestionsEnabled','SoftLandingEnabled','SilentInstalledAppsEnabled','PreInstalledAppsEnabled','OemPreInstalledAppsEnabled') {
+        # SubscribedContent-310093Enabled is on the Scoobe card (Windows welcome / finish-setup experience).
         $m += ,@('Spotlight', $cdm, $n, 'DWord', 0, 'Core')
     }
     $m += @(
@@ -390,10 +429,23 @@ function Get-TweakManifest {
         @('Spotlight', 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh', 'AllowNewsAndInterests', 'DWord', 0, 'BestEffort'),
         @('Spotlight', 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh', 'DisableWidgetsOnLockScreen', 'DWord', 1, 'BestEffort'),
         @('Spotlight', $adv, 'TaskbarDa', 'DWord', 0, 'BestEffort'),
-        @('Spotlight', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search', 'EnableDynamicContentInWSB', 'DWord', 0, 'Core')
+        @('Spotlight', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search', 'EnableDynamicContentInWSB', 'DWord', 0, 'Core'),
+        # Start search (no Bing / web results). AllowCloudSearch is omitted so OneDrive/SharePoint files stay searchable.
+        # Search highlights stay on the Spotlight card above.
+        @('StartSearch', 'HKCU:\Software\Policies\Microsoft\Windows\Explorer', 'DisableSearchBoxSuggestions', 'DWord', 1, 'Core'),
+        @('StartSearch', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search', 'DisableWebSearch', 'DWord', 1, 'BestEffort'),
+        @('StartSearch', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search', 'ConnectedSearchUseWeb', 'DWord', 0, 'BestEffort'),
+        @('StartSearch', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search', 'AllowSearchToUseLocation', 'DWord', 0, 'BestEffort'),
+        @('StartSearch', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search', 'BingSearchEnabled', 'DWord', 0, 'Core'),
+        @('StartSearch', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search', 'CortanaConsent', 'DWord', 0, 'Core'),
+        @('StartSearch', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\SearchSettings', 'IsGlobalWebSearchProviderToggleEnabled', 'DWord', 0, 'Core', 22000),
+        @('Scoobe', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement', 'ScoobeSystemSettingEnabled', 'DWord', 0, 'Core'),
+        @('Scoobe', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager', 'SubscribedContent-310093Enabled', 'DWord', 0, 'Core')
     )
     foreach ($r in $m) {
-        [pscustomobject]@{ Category = $r[0]; Path = $r[1]; Name = $r[2]; Type = $r[3]; Value = $r[4]; Level = $r[5] }
+        $mb = 0
+        if ($r.Count -ge 7 -and $r[6]) { $mb = [int]$r[6] }
+        [pscustomobject]@{ Category = $r[0]; Path = $r[1]; Name = $r[2]; Type = $r[3]; Value = $r[4]; Level = $r[5]; MinBuild = $mb }
     }
 }
 

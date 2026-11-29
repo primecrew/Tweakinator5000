@@ -14,7 +14,7 @@
     SubscribedContent-338393Enabled   Settings suggested content
     SubscribedContent-353694Enabled   Settings suggested content
     SubscribedContent-353696Enabled   Settings suggested content
-    SubscribedContent-310093Enabled   "Windows welcome experience" after updates
+    SubscribedContent-310093Enabled   moved to Disable-ScoobePrompts.ps1 (Windows welcome / finish-setup experience)
     SystemPaneSuggestionsEnabled, SoftLandingEnabled, SilentInstalledAppsEnabled,
     PreInstalledAppsEnabled, OemPreInstalledAppsEnabled   (auto-installed promo apps / suggestions)
   CloudContent policy (CloudContent.admx). NOTE: Microsoft lists most of these as Enterprise/Education only;
@@ -52,7 +52,7 @@ $cdmValues = @(
     'RotatingLockScreenEnabled', 'RotatingLockScreenOverlayEnabled',
     'SubscribedContent-338387Enabled', 'SubscribedContent-338388Enabled', 'SubscribedContent-338389Enabled',
     'SubscribedContent-338393Enabled', 'SubscribedContent-353694Enabled', 'SubscribedContent-353696Enabled',
-    'SubscribedContent-310093Enabled', 'SystemPaneSuggestionsEnabled', 'SoftLandingEnabled',
+    'SystemPaneSuggestionsEnabled', 'SoftLandingEnabled',
     'SilentInstalledAppsEnabled', 'PreInstalledAppsEnabled', 'OemPreInstalledAppsEnabled'
 )
 foreach ($n in $cdmValues) { Set-TweakRegistry -Path $cdm -Name $n -Type DWord -Value 0 -Category $cat }

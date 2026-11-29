@@ -28,6 +28,8 @@ pub const ID_NOTIF: &str = "tweak-notifications";
 pub const ID_WIN11: &str = "tweak-blockwin11";
 pub const ID_COPILOT: &str = "tweak-copilot";
 pub const ID_SPOT: &str = "tweak-spotlight";
+pub const ID_STARTSEARCH: &str = "tweak-startsearch";
+pub const ID_SCOOBE: &str = "tweak-scoobe";
 pub const ID_GOD: &str = "tweak-godmode";
 pub const ID_ONEDRIVE: &str = "onedrive";
 pub const ID_OD_CHECK: &str = "onedrive-check";
@@ -51,6 +53,8 @@ pub fn id_for(c: Cat) -> &'static str {
         Cat::BlockWin11 => ID_WIN11,
         Cat::Copilot => ID_COPILOT,
         Cat::Spotlight => ID_SPOT,
+        Cat::StartSearch => ID_STARTSEARCH,
+        Cat::Scoobe => ID_SCOOBE,
         Cat::GodMode => ID_GOD,
         Cat::OneDrive => ID_ONEDRIVE,
     }
@@ -64,6 +68,8 @@ pub fn tip_for(c: Cat) -> &'static str {
         Cat::BlockWin11 => "Keeps this PC on Windows 10 22H2 and blocks the Windows 11 upgrade. Click for details.",
         Cat::Copilot => "Removes the Copilot app and stops it coming back. Click for details.",
         Cat::Spotlight => "Turns off lock-screen ads, tips, the news feed and widgets. Click for details.",
+        Cat::StartSearch => "Stops Start search showing Bing or other web results. Local search of apps, settings and files stays on. Click for details.",
+        Cat::Scoobe => "Turns off the “Let’s finish setting up your device” prompts. Click for details.",
         Cat::GodMode => "Adds a folder on your Desktop that lists almost every Windows setting in one place. Click for details.",
         Cat::OneDrive => "A guided wizard to stop OneDrive and remove it. Your files are never deleted. Click for details.",
     }
@@ -90,6 +96,8 @@ const TOPICS: &[Topic] = &[
     Topic { id: ID_WIN11, title: "Block the Windows 11 upgrade", prose: WIN11, cat: Some(Cat::BlockWin11) },
     Topic { id: ID_COPILOT, title: "Remove Copilot", prose: COPILOT, cat: Some(Cat::Copilot) },
     Topic { id: ID_SPOT, title: "Spotlight, tips, news and widgets", prose: SPOT, cat: Some(Cat::Spotlight) },
+    Topic { id: ID_STARTSEARCH, title: "Remove Bing and web results from Start search", prose: STARTSEARCH, cat: Some(Cat::StartSearch) },
+    Topic { id: ID_SCOOBE, title: "Turn off \"Let's finish setting up your device\" prompts", prose: SCOOBE, cat: Some(Cat::Scoobe) },
     Topic { id: ID_GOD, title: "God Mode folder", prose: GOD, cat: Some(Cat::GodMode) },
     Topic { id: ID_TEMPCLEAN, title: "Clean temp files", prose: TEMPCLEAN, cat: None },
     Topic { id: ID_ONEDRIVE, title: "OneDrive removal wizard", prose: ONEDRIVE, cat: Some(Cat::OneDrive) },
@@ -454,7 +462,7 @@ This tweak stops Windows Update from nagging you with restart and update notific
 
 What it changes
 • Policies that set the update notification level so balloons and restart nags are suppressed.
-• A related “suggested settings” reminder (Scoobe) is turned off.
+• The “Let’s finish setting up your device” (SCOOBE) prompts are a separate card, not part of this tweak.
 • The USO_UxBroker scheduled task, which is used for some update UI prompts, is disabled.
 
 Risks
@@ -516,19 +524,65 @@ How to undo it
 • Tick this tweak and click Revert selected…. Recorded values are restored. You may also want to revisit Settings ▸ Personalization ▸ Lock screen.
 ";
 
+const STARTSEARCH: &str = "\
+This tweak stops Start search (and the taskbar search box) showing Bing or other web results and web suggestions. Searching for apps, settings and files on this PC still works. The Windows Search service and indexing are not turned off.
+
+What it does
+• Turns off web results and Bing suggestions in Start / taskbar search.
+• Uses the usual, documented or widely used registry settings (listed below). On Windows 11 it also turns off the “let search apps show results” / web-search toggle.
+• Search highlights (the rotating pictures and tips in the search flyout) are already handled by the Spotlight, news and widgets card (EnableDynamicContentInWSB). They are not written again here.
+• AllowCloudSearch is deliberately not set: that policy would also hide OneDrive and SharePoint cloud files from Search, and this tweak is only about web results.
+
+What you lose
+• Start search will no longer offer Bing or other internet results, or web suggestions as you type. It will not send those queries to the web through Search.
+• File Explorer’s search box may also stop showing recent-query suggestions (that is what DisableSearchBoxSuggestions officially does). Searching files in Explorer still works.
+
+What stays
+• Local search of apps, settings and files on this PC.
+• The Windows Search service (WSearch) and the search index.
+
+After you Apply
+• Sign out, or restart Explorer, to see the change. The app does not restart Explorer for you.
+
+How to undo it
+• Tick this tweak and click Revert selected… (or Revert all). Recorded values are restored; values this app added are removed.
+
+This works on Windows 10 and Windows 11. Windows 11-only values are skipped on Windows 10.
+";
+
+const SCOOBE: &str = "\
+This tweak turns off the “Let’s finish setting up your device” prompts (also called SCOOBE — Suggested Consent for Out of Box Experience). Those screens appear after sign-in or after an update and push Microsoft account, OneDrive, Microsoft 365, and other setup suggestions. This works on Windows 10 and Windows 11.
+
+What it does
+• Turns off the per-user “Suggest ways I can finish setting up my device” setting (ScoobeSystemSettingEnabled).
+• Turns off the related “Windows welcome experience” content after updates (SubscribedContent-310093Enabled).
+• Related Settings suggestion values (SubscribedContent-338389, 338393, 353694, 353696) stay on the Spotlight, news and widgets card. They are not written again here.
+• Search highlights stay on the Spotlight card as well.
+
+What you lose
+• Windows will no longer nag you with “Let’s finish setting up your device” or the post-update welcome experience. You can still open Settings and set those things up yourself if you want them.
+
+After you Apply
+• If the prompt is already on screen, dismiss it. It should stay away after a sign-out, or the next time Windows would have shown it. The app does not restart Explorer or sign you out.
+
+How to undo it
+• Tick this tweak and click Revert selected… (or Revert all). Recorded values are restored; values this app added are removed.
+";
+
 const GOD: &str = "\
 God Mode is a built-in Windows feature, not a hidden hack. This tweak just creates the special folder on the signed-in account’s Desktop.
 
 What it does
 • Creates a folder named {GODMODE_NAME} on the Desktop of the account that is running this app.
 • Opening it shows a long, grouped list of Control Panel and settings links.
+• Verify and the launch check treat God Mode as already present if any folder on your Desktop or the Public Desktop (C:\\Users\\Public\\Desktop) is named exactly {ED7BA470-8E54-465E-825C-99712043E01C}, or ends with that ID after a dot (for example God Mode.{ED7BA470-8E54-465E-825C-99712043E01C}), regardless of capital letters. If one is already there, Apply does not create a second folder.
 
 Risks
 • This is low risk. It is only a folder with a special name. You can delete the folder in File Explorer any time.
 • If the app is running as a different administrator than the person signed in to Windows, the folder is created on the elevated account’s Desktop, not theirs. The header warns you when that happens.
 
 How to undo it
-• Tick this tweak and click Revert selected…, or just delete the folder from the Desktop. Revert removes the folder this app created.
+• Tick this tweak and click Revert selected…. Revert removes only the folder this app created (the one recorded in state.json). A God Mode folder you made yourself is left alone. You can also delete the folder in File Explorer.
 ";
 
 const ONEDRIVE: &str = "\

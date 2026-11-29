@@ -168,6 +168,8 @@ pub mod ops {
             (Cat::BlockWin11, mk(0, &["WindowsUpdate\\TargetReleaseVersion", "WindowsUpdate\\DisableOSUpgrade"])),
             (Cat::Copilot, mk(5, &["a Copilot app is still installed"])),
             (Cat::Spotlight, mk(27, &[])),
+            (Cat::StartSearch, mk(0, &["DisableSearchBoxSuggestions"])),
+            (Cat::Scoobe, mk(0, &["ScoobeSystemSettingEnabled"])),
             (Cat::GodMode, mk(0, &["God Mode folder is not on the Desktop"])),
         ]
     }
@@ -193,6 +195,9 @@ pub mod sys {
     }
     pub fn desktop_dir() -> PathBuf {
         dirs_fallback()
+    }
+    pub fn public_desktop_dir() -> PathBuf {
+        std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp")).join("PublicDesktop")
     }
     fn dirs_fallback() -> PathBuf {
         std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp")).join("Desktop")

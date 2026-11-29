@@ -14,7 +14,7 @@
   .\Revert-Tweaks.ps1 -Updates      # re-enable Windows Update only (e.g. to install ESU patches)
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
-param([switch]$Updates, [switch]$Notifications, [switch]$BlockWin11, [switch]$Copilot, [switch]$Spotlight, [switch]$GodMode, [switch]$ReapplyTask)
+param([switch]$Updates, [switch]$Notifications, [switch]$BlockWin11, [switch]$Copilot, [switch]$Spotlight, [switch]$StartSearch, [switch]$Scoobe, [switch]$GodMode, [switch]$ReapplyTask)
 
 $here = Split-Path -Parent $PSCommandPath
 . (Join-Path $here 'scripts\TweakCommon.ps1')
@@ -28,9 +28,9 @@ Initialize-TweakLog -Name 'Revert-Tweaks'
 
 $cats = @()
 if ($Updates) { $cats += 'Updates' }; if ($Notifications) { $cats += 'Notifications' }; if ($BlockWin11) { $cats += 'BlockWin11' }
-if ($Copilot) { $cats += 'Copilot' }; if ($Spotlight) { $cats += 'Spotlight' }; if ($GodMode) { $cats += 'GodMode' }
+if ($Copilot) { $cats += 'Copilot' }; if ($Spotlight) { $cats += 'Spotlight' }; if ($StartSearch) { $cats += 'StartSearch' }; if ($Scoobe) { $cats += 'Scoobe' }; if ($GodMode) { $cats += 'GodMode' }
 $all = ($cats.Count -eq 0 -and -not $ReapplyTask)
-if ($all) { $cats = @('Updates','Notifications','BlockWin11','Copilot','Spotlight','GodMode'); $ReapplyTask = [switch]$true }
+if ($all) { $cats = @('Updates','Notifications','BlockWin11','Copilot','Spotlight','StartSearch','Scoobe','GodMode'); $ReapplyTask = [switch]$true }
 Write-TweakLog "Reverting: $($cats -join ', ')$(if ($ReapplyTask) { ', ReapplyTask' })"
 
 # Remove the re-apply task first so it can't re-apply mid-revert
@@ -108,14 +108,28 @@ if ($cats -contains 'Copilot') {
 }
 
 if ($cats -contains 'GodMode') {
-    $desk = [Environment]::GetFolderPath('Desktop'); if (-not $desk) { $desk = Join-Path $env:USERPROFILE 'Desktop' }
-    $gm = Join-Path $desk 'God Mode.{ED7BA470-8E54-465E-825C-99712043E01C}'
-    if (Test-Path -LiteralPath $gm) {
-        if ($PSCmdlet.ShouldProcess($gm, 'Remove folder')) {
-            try { Remove-Item -LiteralPath $gm -Force -Recurse -ErrorAction Stop; Write-TweakLog "$gm : present -> removed" 'SET'; Remove-TweakStateEntry -Id "GODMODE|$gm" }
-            catch { Write-TweakLog "$gm : $($_.Exception.Message)" 'ERROR' }
-        } else { Write-TweakLog "$gm : present -> removed" 'WHATIF' }
-    } else { Write-TweakLog "$gm not present" 'SKIP' }
+    $st = Get-TweakState
+    $ids = @($st.Keys | Where-Object { $_ -like 'GODMODE|*' })
+    if ($ids.Count -eq 0) {
+        Write-TweakLog 'No God Mode folder recorded by this app; a user-made folder is left alone.' 'SKIP'
+    } else {
+        foreach ($id in $ids) {
+            $gm = [string]$st[$id].Path
+            $name = if ($gm) { [IO.Path]::GetFileName($gm) } else { '' }
+            if (-not (Test-GodModeFolderName $name)) {
+                Write-TweakLog "Recorded God Mode path is not a God Mode folder; left alone: $gm" 'WARN'
+                Remove-TweakStateEntry -Id $id
+                continue
+            }
+            if (Test-Path -LiteralPath $gm) {
+                if ($PSCmdlet.ShouldProcess($gm, 'Remove folder created by this app')) {
+                    try { Remove-Item -LiteralPath $gm -Force -Recurse -ErrorAction Stop; Write-TweakLog "$gm : present -> removed (created by this app)" 'SET' }
+                    catch { Write-TweakLog "$gm : $($_.Exception.Message)" 'ERROR' }
+                } else { Write-TweakLog "$gm : present -> removed (created by this app)" 'WHATIF' }
+            } else { Write-TweakLog "$gm not present" 'SKIP' }
+            Remove-TweakStateEntry -Id $id
+        }
+    }
 }
 
 Write-TweakLog 'Reboot to finish. Lock-screen background: re-pick Windows spotlight in Settings if you want it back.' 'INFO'

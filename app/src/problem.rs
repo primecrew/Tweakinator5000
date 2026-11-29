@@ -97,6 +97,8 @@ impl Cat {
             Cat::BlockWin11 => "Block Windows 11 upgrade",
             Cat::Copilot => "Copilot",
             Cat::Spotlight => "Spotlight",
+            Cat::StartSearch => "Start search",
+            Cat::Scoobe => "Setup prompts",
             Cat::GodMode => "God Mode",
             Cat::OneDrive => "OneDrive",
         }

@@ -6,12 +6,12 @@ PrimeCrew Tweakinator 5000 is a small Windows 10 utility from **PrimeCrew Softwa
 
 ## Download
 
-Get the latest files from the **[Releases page](https://github.com/primecrew/primecrew-tweakinator-5000/releases/latest)** (no GitHub account needed). The current release is **v1.5.7**.
+Get the latest files from the **[Releases page](https://github.com/primecrew/primecrew-tweakinator-5000/releases/latest)** (no GitHub account needed). The current release is **v1.5.8**.
 
-- **Installer version (recommended)** — [PrimeCrewTweakinator5000-v1.5.7-setup.exe](https://github.com/primecrew/primecrew-tweakinator-5000/releases/download/v1.5.7/PrimeCrewTweakinator5000-v1.5.7-setup.exe)  
+- **Installer version (recommended)** — [PrimeCrewTweakinator5000-v1.5.8-setup.exe](https://github.com/primecrew/primecrew-tweakinator-5000/releases/download/v1.5.8/PrimeCrewTweakinator5000-v1.5.8-setup.exe)  
   A normal setup. It adds a Start menu entry under PrimeCrew Software and appears in Add/Remove Programs.
 
-- **Portable version (no install) — [PrimeCrewTweakinator5000-v1.5.7-win64.zip](https://github.com/primecrew/primecrew-tweakinator-5000/releases/download/v1.5.7/PrimeCrewTweakinator5000-v1.5.7-win64.zip)**  
+- **Portable version (no install) — [PrimeCrewTweakinator5000-v1.5.8-win64.zip](https://github.com/primecrew/primecrew-tweakinator-5000/releases/download/v1.5.8/PrimeCrewTweakinator5000-v1.5.8-win64.zip)**  
   Unzip anywhere, run `PrimeCrewTweakinator5000.exe`. Nothing gets installed, and you can run it from a USB stick.
 
 **Requirements:** Windows 10 64-bit (aimed at Pro 22H2). The app asks for administrator permission (a UAC prompt) when you run it. The GUI needs a GPU/driver with OpenGL 2+ (normal on real hardware; may fail in a bare VM or some RDP sessions). No extra runtime. The app contains no network code and sends no telemetry.
@@ -95,13 +95,21 @@ Content Delivery Manager values, CloudContent policies, Feeds / widgets / news-a
 
 There is no documented registry switch for the Windows 10 lock-screen Weather / Daily Wonder cards (2025+). One-time manual fix: Settings ▸ Personalization ▸ Lock screen → Background = *Windows spotlight* → status/widget app = *None* → Background back to *Picture*.
 
+### Remove Bing and web results from Start search
+
+Stops Start search (and the taskbar search box) showing Bing or other web results and web suggestions. Searching for apps, settings and files on this PC still works. The Windows Search service and indexing are not turned off. `AllowCloudSearch` is not set, so OneDrive and SharePoint cloud files can still appear in Search. Search highlights stay on the Spotlight card (`EnableDynamicContentInWSB`). Sign out or restart Explorer to see the change; the app does not restart Explorer for you. Works on Windows 10 and Windows 11; the Windows 11-only Settings toggle is skipped on Windows 10.
+
+### Turn off “Let’s finish setting up your device” prompts
+
+Turns off the SCOOBE (“Let’s finish setting up your device”) prompts on Windows 10 and 11, including the related post-update Windows welcome experience. Related Settings suggestion values stay on the Spotlight card and are not written again here. If the prompt is already on screen, dismiss it; it should stay away after a sign-out, or the next time Windows would have shown it.
+
 ### SoftwareDistribution cleanup
 
 Optional and unticked by default. Deletes only `Download\*`, `PostRebootEventCache.V2\*` and `ReportingEvents.log` under `SoftwareDistribution`. Never touches `DataStore`. Refuses if a reboot is pending or TrustedInstaller is running (override is available, not recommended).
 
 ### God Mode
 
-Creates a God Mode folder on the running account's Desktop (`God Mode.{ED7BA470-8E54-465E-825C-99712043E01C}`).
+Creates a God Mode folder on the running account's Desktop (`God Mode.{ED7BA470-8E54-465E-825C-99712043E01C}`). Verify and the launch check treat God Mode as already present if any folder on your Desktop or the Public Desktop is named exactly `{ED7BA470-8E54-465E-825C-99712043E01C}`, or ends with that ID after a dot (for example `God Mode.{ED7BA470-8E54-465E-825C-99712043E01C}`), regardless of capital letters. If one is already there, Apply does not create a second folder. Revert removes only the folder this app created.
 
 ### OneDrive removal wizard (beginner and Expert modes)
 
@@ -184,7 +192,7 @@ The same tweaks as scripts in this folder (`Apply-All-Tweaks.ps1` / `.cmd`, `Ver
 
 Downloaded or zip copies may be blocked: `Get-ChildItem -Recurse | Unblock-File`.
 
-Pick tweaks: `-Updates -Notifications -BlockWin11 -Copilot -Spotlight -GodMode -CleanSoftwareDistribution`. Options: `-PolicyOnly`, `-KeepMicrosoft365App`, `-NoRestorePoint`, `-EnableSystemProtection`, `-RegisterReapplyTask`.
+Pick tweaks: `-Updates -Notifications -BlockWin11 -Copilot -Spotlight -StartSearch -Scoobe -GodMode -CleanSoftwareDistribution`. Options: `-PolicyOnly`, `-KeepMicrosoft365App`, `-NoRestorePoint`, `-EnableSystemProtection`, `-RegisterReapplyTask`.
 
 ## What gets set
 
@@ -201,13 +209,17 @@ Layer 2 – default; skipped with **policy only** / `-PolicyOnly`:
 - Services (forced): `WaaSMedicSvc`, `uhssvc` (Microsoft Update Health Service from KB4023057 — skipped if not installed), `UsoSvc`, `wuauserv` → Start=4 + stopped, with the WaaSMedicSvc key lock described above.
 - Firewall: outbound **Block** rules `Win10Tweaks-NoWU-wuauserv`, `Win10Tweaks-NoWU-UsoSvc`, `Win10Tweaks-NoWU-WaaSMedicSvc`, `Win10Tweaks-NoWU-uhssvc` (group `Win10Tweaks`, service-scoped; no IP/hostname lists). BITS, TrustedInstaller/msiserver, cryptsvc, and Edge/Office updaters are not touched.
 
-**Notifications:** `SetUpdateNotificationLevel=1`, `UpdateNotificationLevel=2`, `RestartNotificationsAllowed2=0`, `ScoobeSystemSettingEnabled=0`, task `USO_UxBroker` disabled.
+**Notifications:** `SetUpdateNotificationLevel=1`, `UpdateNotificationLevel=2`, `RestartNotificationsAllowed2=0`, task `USO_UxBroker` disabled. (The SCOOBE “finish setting up” prompt is a separate card.)
 
 **Block Windows 11:** as in the feature summary.
 
 **Copilot:** as in the feature summary.
 
-**Spotlight / news / widgets:** `HKCU\...\ContentDeliveryManager` values set to 0 (`RotatingLockScreenEnabled`, `RotatingLockScreenOverlayEnabled`, `SubscribedContent-338387/338388/338389/338393/353694/353696/310093Enabled`, `SystemPaneSuggestionsEnabled`, `SoftLandingEnabled`, `SilentInstalledAppsEnabled`, `PreInstalledAppsEnabled`, `OemPreInstalledAppsEnabled`). CloudContent policies (HKCU: `DisableWindowsSpotlightFeatures=1`, `ConfigureWindowsSpotlight=2`, `...OnActionCenter/OnSettings/WindowsWelcomeExperience=1`, `DisableThirdPartySuggestions=1`, `DisableTailoredExperiencesWithDiagnosticData=1`; HKLM: `DisableWindowsConsumerFeatures`, `DisableSoftLanding`, `DisableCloudOptimizedContent=1`). `EnableFeeds=0`, `ShellFeedsTaskbarViewMode=2`, `AllowNewsAndInterests=0`, `DisableWidgetsOnLockScreen=1`, `TaskbarDa=0`, `EnableDynamicContentInWSB=0`.
+**Spotlight / news / widgets:** `HKCU\...\ContentDeliveryManager` values set to 0 (`RotatingLockScreenEnabled`, `RotatingLockScreenOverlayEnabled`, `SubscribedContent-338387/338388/338389/338393/353694/353696Enabled`, `SystemPaneSuggestionsEnabled`, `SoftLandingEnabled`, `SilentInstalledAppsEnabled`, `PreInstalledAppsEnabled`, `OemPreInstalledAppsEnabled`). CloudContent policies (HKCU: `DisableWindowsSpotlightFeatures=1`, `ConfigureWindowsSpotlight=2`, `...OnActionCenter/OnSettings/WindowsWelcomeExperience=1`, `DisableThirdPartySuggestions=1`, `DisableTailoredExperiencesWithDiagnosticData=1`; HKLM: `DisableWindowsConsumerFeatures`, `DisableSoftLanding`, `DisableCloudOptimizedContent=1`). `EnableFeeds=0`, `ShellFeedsTaskbarViewMode=2`, `AllowNewsAndInterests=0`, `DisableWidgetsOnLockScreen=1`, `TaskbarDa=0`, `EnableDynamicContentInWSB=0`.
+
+**Start search (no Bing / web results)** (`scripts\Disable-StartWebSearch.ps1`): `HKCU\Software\Policies\Microsoft\Windows\Explorer\DisableSearchBoxSuggestions=1`. `HKLM\SOFTWARE\Policies\Microsoft\Windows\Windows Search`: `DisableWebSearch=1`, `ConnectedSearchUseWeb=0`, `AllowSearchToUseLocation=0` (BestEffort; Microsoft scopes some of these to Enterprise/Education). `HKCU\Software\Microsoft\Windows\CurrentVersion\Search`: `BingSearchEnabled=0`, `CortanaConsent=0`. Windows 11 only (build 22000+): `HKCU\Software\Microsoft\Windows\CurrentVersion\SearchSettings\IsGlobalWebSearchProviderToggleEnabled=0`. `AllowCloudSearch` is not set. Search highlights stay on the Spotlight card.
+
+**Setup prompts / SCOOBE** (`scripts\Disable-ScoobePrompts.ps1`): `HKCU\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement\ScoobeSystemSettingEnabled=0`. `HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager\SubscribedContent-310093Enabled=0`. Related Settings suggestion values (338389 / 338393 / 353694 / 353696) stay on the Spotlight card and are not written again here.
 
 **God Mode** and **SoftwareDistribution cleanup:** as in the feature summary.
 
@@ -268,9 +280,9 @@ Output: `app/target/x86_64-pc-windows-gnullvm/release/PrimeCrewTweakinator5000.e
 Release artifacts:
 
 ```
-PrimeCrewTweakinator5000-v1.5.7-setup.exe
-PrimeCrewTweakinator5000-v1.5.7-win64.zip
-PrimeCrewTweakinator5000-v1.5.7-SHA256SUMS.txt
+PrimeCrewTweakinator5000-v1.5.8-setup.exe
+PrimeCrewTweakinator5000-v1.5.8-win64.zip
+PrimeCrewTweakinator5000-v1.5.8-SHA256SUMS.txt
   PrimeCrewTweakinator5000/PrimeCrewTweakinator5000.exe
   PrimeCrewTweakinator5000/README.md
 ```

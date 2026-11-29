@@ -6,7 +6,7 @@
 .DESCRIPTION
   No category switch given  => everything runs, in this order:
     Clear-SoftwareDistribution -> Disable-AutomaticUpdates -> Disable-UpdateNotifications ->
-    Block-Windows11Upgrade -> Remove-Copilot -> Disable-LockScreenSpotlight -> New-GodModeFolder
+    Block-Windows11Upgrade -> Remove-Copilot -> Disable-LockScreenSpotlight -> Disable-StartWebSearch -> Disable-ScoobePrompts -> New-GodModeFolder
   A restore point is created first (default ON; -CreateRestorePoint:$false or -NoRestorePoint to skip).
   Every change is logged to C:\ProgramData\Win10Tweaks\Logs\Apply-All-Tweaks-<timestamp>.log
   Original values are recorded once in C:\ProgramData\Win10Tweaks\state.json for Revert-Tweaks.ps1.
@@ -27,6 +27,8 @@ param(
     [switch]$BlockWin11,
     [switch]$Copilot,
     [switch]$Spotlight,
+    [switch]$StartSearch,
+    [switch]$Scoobe,
     [switch]$GodMode,
     [switch]$CleanSoftwareDistribution,
     [switch]$SkipCleanup,              # with "everything", skip the SoftwareDistribution cleanup
@@ -58,9 +60,9 @@ $os = Get-OsSummary
 Write-TweakLog "OS: $($os.ProductName) | Edition $($os.EditionID) | $($os.DisplayVersion) | build $($os.Build)"
 Write-TweakLog 'SECURITY: Windows 10 is past end of support (Oct 14, 2025); blocking updates - including consumer ESU security patches (available through Oct 12, 2027) - leaves this PC exposed to unpatched vulnerabilities.' 'WARN'
 
-$picked = $Updates -or $Notifications -or $BlockWin11 -or $Copilot -or $Spotlight -or $GodMode -or $CleanSoftwareDistribution
+$picked = $Updates -or $Notifications -or $BlockWin11 -or $Copilot -or $Spotlight -or $StartSearch -or $Scoobe -or $GodMode -or $CleanSoftwareDistribution
 if (-not $picked) {
-    $Updates = $Notifications = $BlockWin11 = $Copilot = $Spotlight = $GodMode = [switch]$true
+    $Updates = $Notifications = $BlockWin11 = $Copilot = $Spotlight = $StartSearch = $Scoobe = $GodMode = [switch]$true
     $CleanSoftwareDistribution = [switch](-not ($SkipCleanup -or $Unattended))
 }
 
@@ -96,12 +98,14 @@ if ($Notifications) { Invoke-Child 'Disable-UpdateNotifications.ps1' }
 if ($BlockWin11)    { Invoke-Child 'Block-Windows11Upgrade.ps1' }
 if ($Copilot)       { $x = @{}; if ($KeepMicrosoft365App) { $x['KeepMicrosoft365App'] = $true }; Invoke-Child 'Remove-Copilot.ps1' $x }
 if ($Spotlight)     { Invoke-Child 'Disable-LockScreenSpotlight.ps1' }
+if ($StartSearch)   { Invoke-Child 'Disable-StartWebSearch.ps1' }
+if ($Scoobe)        { Invoke-Child 'Disable-ScoobePrompts.ps1' }
 if ($GodMode)       { Invoke-Child 'New-GodModeFolder.ps1' }
 
 if ($RegisterReapplyTask) {
     $argLine = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`" -Unattended"
     if ($picked) {
-        foreach ($n in 'Updates','Notifications','BlockWin11','Copilot','Spotlight','GodMode') {
+        foreach ($n in 'Updates','Notifications','BlockWin11','Copilot','Spotlight','StartSearch','Scoobe','GodMode') {
             if (Get-Variable -Name $n -ValueOnly) { $argLine += " -$n" }
         }
     }

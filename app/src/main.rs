@@ -66,7 +66,7 @@ fn main() -> eframe::Result<()> {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title(title)
             .with_icon(std::sync::Arc::new(eframe::egui::IconData { rgba: gui::ICON_RGBA.to_vec(), width: 128, height: 128 }))
-            .with_inner_size([1100.0, 800.0])
+            .with_inner_size([1100.0, 1100.0])
             .with_min_inner_size([820.0, 560.0]),
         ..Default::default()
     };
@@ -146,7 +146,7 @@ mod gui {
     pub struct App {
         admin: bool,
         os: String,
-        sel: [bool; 7],
+        sel: [bool; Cat::ALL.len()],
         opts: Opts,
         log: Vec<(Lvl, String, Option<String>)>,
         rx: Option<Receiver<Msg>>,
@@ -194,9 +194,9 @@ mod gui {
         recheck: bool,
         states: HashMap<Cat, ops::CatCheck>,
         /// The user ticked/unticked this box by hand, so the check leaves it alone.
-        touched: [bool; 7],
+        touched: [bool; Cat::ALL.len()],
         /// The check unticked this box (so it can tick it again if the tweak is later reverted).
-        auto_off: [bool; 7],
+        auto_off: [bool; Cat::ALL.len()],
         job: &'static str,
     }
 
@@ -222,7 +222,7 @@ mod gui {
             let mut a = App {
                 admin,
                 os: sys::os_summary(),
-                sel: [true; 7],
+                sel: [true; Cat::ALL.len()],
                 opts: Opts { restore_point: true, ..Default::default() },
                 log: vec![],
                 rx: None,
@@ -267,8 +267,8 @@ mod gui {
                 check_launched: false,
                 recheck: false,
                 states: HashMap::new(),
-                touched: [false; 7],
-                auto_off: [false; 7],
+                touched: [false; Cat::ALL.len()],
+                auto_off: [false; Cat::ALL.len()],
                 job: "",
             };
             a.sel[0] = false; // cleanup is opt-in
@@ -781,7 +781,7 @@ At line:1 char:1",
                 if self.job != "Verify" {
                     // Apply / Revert / Temporary allow / Restore changed settings: look again, and let the check
                     // untick whatever is now fully in place.
-                    self.touched = [false; 7];
+                    self.touched = [false; Cat::ALL.len()];
                     self.recheck = true;
                 }
                 self.temp = ops::temp_allow_state();
@@ -799,6 +799,8 @@ At line:1 char:1",
                     Cat::Updates => format!("+ no-phone-home policies (DoNotConnect…, DisableWindowsUpdateAccess, WU pointed at {DEAD_WSUS}, DO mode 99); disable WaaSMedic/UpdateOrchestrator/WindowsUpdate tasks (using a built-in SYSTEM helper if Windows protects them); WaaSMedicSvc, uhssvc, UsoSvc, wuauserv -> Disabled + stopped; take ownership of the WaaSMedicSvc service registry KEY (not files) and deny SYSTEM writes to it; firewall outbound block rules {FW_PREFIX}*"),
                     Cat::Notifications => "disable task USO_UxBroker".into(),
                     Cat::Copilot => format!("kill Copilot processes; remove Appx Microsoft.Copilot{} (all users + provisioned); add Deprovisioned keys", if o.keep_m365 { "" } else { " + Microsoft.MicrosoftOfficeHub" }),
+                    Cat::StartSearch => "turn off Bing and web results in Start search; local search of apps, settings and files stays on; sign out or restart Explorer to see the change".into(),
+                    Cat::Scoobe => "turn off the Let's finish setting up your device (SCOOBE) prompts; related Spotlight suggestion values stay on that card".into(),
                     Cat::GodMode => format!("create {}\\{}", sys::desktop_dir().display(), GODMODE_NAME),
                     _ => String::new(),
                 };
@@ -1356,17 +1358,17 @@ At line:1 char:1",
                         }
                         ui.horizontal_wrapped(|ui| {
                             if ui.add_enabled(!busy, egui::Button::new("Select all").small()).clicked() {
-                                self.sel = [true; 7];
-                                self.touched = [true; 7];
-                                self.auto_off = [false; 7];
+                                self.sel = [true; Cat::ALL.len()];
+                                self.touched = [true; Cat::ALL.len()];
+                                self.auto_off = [false; Cat::ALL.len()];
                             }
                             if ui.add_enabled(!busy, egui::Button::new("None").small()).clicked() {
-                                self.sel = [false; 7];
-                                self.touched = [true; 7];
-                                self.auto_off = [false; 7];
+                                self.sel = [false; Cat::ALL.len()];
+                                self.touched = [true; Cat::ALL.len()];
+                                self.auto_off = [false; Cat::ALL.len()];
                             }
                             if ui.add_enabled(!busy && !self.checking(), egui::Button::new("Re-check").small()).on_hover_text("Look again at which tweaks are already in place and untick the ones that are. Read-only: changes nothing.").clicked() {
-                                self.touched = [false; 7];
+                                self.touched = [false; Cat::ALL.len()];
                                 self.start_check(ctx);
                             }
                             help::mark(ui, "Reads your current settings (read-only) and unticks tweaks that are already fully in place. Tick one again to re-apply it.", help::ID_ACTIONS, expert);

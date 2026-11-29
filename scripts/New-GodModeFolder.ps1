@@ -6,6 +6,9 @@
   Folder name: God Mode.{ED7BA470-8E54-465E-825C-99712043E01C}
   Location: [Environment]::GetFolderPath('Desktop') of the account running the script
   (falls back to %USERPROFILE%\Desktop). Works with OneDrive-redirected desktops.
+  If any folder on the user Desktop or the Public Desktop is already named exactly
+  {ED7BA470-8E54-465E-825C-99712043E01C}, or ends with that ID after a dot, this
+  script leaves it alone and does not create a second folder.
   No admin needed, but runs fine elevated (same account => same Desktop).
 .PARAMETER Path
   Optional explicit parent folder.
@@ -16,12 +19,18 @@ param([string]$Path)
 . (Join-Path $PSScriptRoot 'TweakCommon.ps1')
 Initialize-TweakLog -Name 'New-GodModeFolder'
 
-if (-not $Path) { $Path = [Environment]::GetFolderPath('Desktop') }
+if (-not $Path) { $Path = Get-UserDesktopPath }
 if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { $Path = Join-Path $env:USERPROFILE 'Desktop' }
-$folder = Join-Path $Path 'God Mode.{ED7BA470-8E54-465E-825C-99712043E01C}'
+$existing = @(Get-GodModeFolders)
+if ($existing.Count -gt 0) {
+    foreach ($e in $existing) { Write-TweakLog "already present: $e" 'SKIP' }
+    Write-TweakSummary -Name 'New-GodModeFolder'
+    return
+}
+$folder = Join-Path $Path $script:GodModeName
 
 if (Test-Path -LiteralPath $folder) {
-    Write-TweakLog "$folder already exists" 'SKIP'
+    Write-TweakLog "already present: $folder" 'SKIP'
 } elseif ($PSCmdlet.ShouldProcess($folder, 'Create God Mode folder')) {
     try {
         New-Item -ItemType Directory -Path $folder -Force -ErrorAction Stop | Out-Null

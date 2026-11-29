@@ -2,6 +2,12 @@
 
 User-facing history for PrimeCrew Tweakinator 5000.
 
+## 1.5.8
+
+- New tweak: **Remove Bing and web results from Start search** (Windows 10 and 11). It turns off Bing suggestions and web results in Start / taskbar search. Local search of apps, settings and files stays on. The Windows Search service and indexing are not turned off. Search highlights stay on the Spotlight card. `AllowCloudSearch` is not set, so OneDrive and SharePoint cloud files can still appear in Search. Sign out or restart Explorer to see the change; the app does not restart Explorer for you. Included in Apply all. Revert restores the previous values.
+- New tweak: **Turn off “Let’s finish setting up your device” prompts** (SCOOBE, Windows 10 and 11). It turns off `ScoobeSystemSettingEnabled` and the related post-update welcome experience (`SubscribedContent-310093Enabled`). Related Settings suggestion values stay on the Spotlight card and are not written again here. Included in Apply all. Revert restores the previous values. These two values were previously applied as part of Update notifications and Spotlight; they now have their own card so you can turn the prompt off without those other tweaks.
+- God Mode detection: Verify, the launch check, and Apply now treat God Mode as present if any folder on your Desktop or the Public Desktop is named exactly `{ED7BA470-8E54-465E-825C-99712043E01C}`, or ends with that ID after a dot, regardless of capital letters. If one is already there, Apply does not create a second folder. Revert still removes only the folder this app created.
+
 ## 1.5.7
 
 - The Apply finished summary (and the same window after Revert or Restore update kill) now names every real problem in plain words in Beginner and Expert mode: the tweak and the specific item, plus any Windows error code, for example “Copilot: couldn't remove Microsoft.Copilot (error 0x80073CFA)”. A short hint is added when the cause is known (the app is part of Windows and can't be uninstalled, it is in use, or a reboot is needed). The same line is written to the on-screen log and the log file.

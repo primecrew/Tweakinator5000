@@ -185,6 +185,21 @@ pub fn desktop_dir() -> std::path::PathBuf {
     })
 }
 
+/// Public Desktop (`C:\Users\Public\Desktop` by default): SHGetKnownFolderPath(FOLDERID_PublicDesktop), else %PUBLIC%\Desktop.
+pub fn public_desktop_dir() -> std::path::PathBuf {
+    use windows_sys::Win32::UI::Shell::FOLDERID_PublicDesktop;
+    if let Some(s) = known_folder(&FOLDERID_PublicDesktop) {
+        let p = std::path::PathBuf::from(s);
+        if !p.as_os_str().is_empty() {
+            return p;
+        }
+    }
+    if let Some(pub_) = std::env::var_os("PUBLIC") {
+        return std::path::PathBuf::from(pub_).join("Desktop");
+    }
+    std::path::PathBuf::from(r"C:\Users\Public\Desktop")
+}
+
 /// %VAR% expansion from this process's environment (enough for User Shell Folders / Run values).
 pub fn expand_env(s: &str) -> String {
     let mut out = String::new();

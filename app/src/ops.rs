@@ -833,6 +833,14 @@ pub fn apply(log: &mut Log, cats: &[Cat], o: Opts) {
                 log.w(Lvl::Warn, "Win10 lock-screen Weather/Daily Wonder cards: no documented registry switch. Settings > Personalization > Lock screen: Background = Windows spotlight, status/widget app = None, then Background = Picture.");
                 log.w(Lvl::Info, "Sign out or restart Explorer to see taskbar changes.");
             }
+            Cat::StartSearch => {
+                apply_reg(log, c);
+                log.w(Lvl::Info, "Sign out or restart Explorer to see the change in Start search. Local search of apps, settings and files is not turned off.");
+            }
+            Cat::Scoobe => {
+                apply_reg(log, c);
+                log.w(Lvl::Info, "The 'Let's finish setting up your device' prompt may already be on screen; it should stay away after a sign-out or the next time Windows would have shown it.");
+            }
             Cat::GodMode => godmode(log),
             Cat::OneDrive => {} // never via Apply: only the OneDrive wizard (Cat::ALL excludes it)
         }
@@ -932,18 +940,62 @@ fn godmode_path() -> PathBuf {
     sys::desktop_dir().join(GODMODE_NAME)
 }
 
+fn godmode_dirs() -> Vec<PathBuf> {
+    let mut dirs = vec![sys::desktop_dir()];
+    let public = sys::public_desktop_dir();
+    if public != dirs[0] {
+        dirs.push(public);
+    }
+    dirs
+}
+
+fn existing_godmode_folders() -> Vec<PathBuf> {
+    find_godmode_folders(&godmode_dirs())
+}
+
 fn godmode(log: &mut Log) {
-    let p = godmode_path();
-    if p.exists() {
-        log.w(Lvl::Skip, format!("{} already exists", p.display()));
+    let found = existing_godmode_folders();
+    if !found.is_empty() {
+        for p in found {
+            log.w(Lvl::Skip, format!("already present: {}", p.display()));
+        }
         return;
     }
+    let p = godmode_path();
     match std::fs::create_dir(&p) {
         Ok(()) => {
             record_once(&format!("GODMODE|{}", p.display()), obj(json!({"Category": "GodMode", "Kind": "Folder", "Path": p.display().to_string(), "Existed": false})));
             log.w(Lvl::Set, format!("{} : <absent> -> created", p.display()));
         }
         Err(e) => log.error(Cat::GodMode, "the God Mode folder", "couldn't create", &e),
+    }
+}
+
+fn revert_godmode(log: &mut Log) {
+    let st = load_state();
+    let ids: Vec<String> = st.keys().filter(|k| k.starts_with("GODMODE|")).cloned().collect();
+    if ids.is_empty() {
+        log.w(Lvl::Skip, "No God Mode folder recorded by this app; a user-made folder is left alone.");
+        return;
+    }
+    for id in ids {
+        let path = st.get(&id).and_then(|e| e.get("Path")).and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let p = PathBuf::from(&path);
+        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if !is_godmode_name(&name) {
+            log.w(Lvl::Warn, format!("Recorded God Mode path is not a God Mode folder; left alone: {path}"));
+            forget(&id);
+            continue;
+        }
+        if p.is_dir() {
+            match std::fs::remove_dir_all(&p) {
+                Ok(()) => log.w(Lvl::Set, format!("{} : present -> removed (created by this app)", p.display())),
+                Err(e) => log.error(Cat::GodMode, "the God Mode folder", "couldn't remove", &e),
+            }
+        } else {
+            log.w(Lvl::Skip, format!("{} not present", p.display()));
+        }
+        forget(&id);
     }
 }
 
@@ -1193,11 +1245,13 @@ pub fn verify(log: &mut Log) {
     } else {
         log.w(Lvl::Fail, format!("[Copilot] Running: {running:?}"));
     }
-    let g = godmode_path();
-    if g.exists() {
-        log.w(Lvl::Pass, format!("[GodMode] {} exists", g.display()));
+    let found = existing_godmode_folders();
+    if found.is_empty() {
+        log.w(Lvl::Fail, "[GodMode] no God Mode folder on the Desktop or Public Desktop");
     } else {
-        log.w(Lvl::Fail, format!("[GodMode] {} missing", g.display()));
+        for p in found {
+            log.w(Lvl::Pass, format!("[GodMode] {} exists", p.display()));
+        }
     }
     crate::onedrive::verify_status(log, false);
     let (_, hf) = sys::ps("Get-HotFix | Sort-Object InstalledOn -Descending | Select-Object -First 5 | ForEach-Object { \"$($_.HotFixID)  $($_.Description)  $($_.InstalledOn)\" }");
@@ -1377,7 +1431,11 @@ pub fn check_states(admin: bool) -> Vec<(Cat, CatCheck)> {
     }
     {
         let g = t(&mut tallies, Cat::GodMode);
-        if godmode_path().exists() { g.pass() } else { g.fail("God Mode folder is not on the Desktop") }
+        if existing_godmode_folders().is_empty() {
+            g.fail("God Mode folder is not on the Desktop or Public Desktop")
+        } else {
+            g.pass()
+        }
     }
     tallies.into_iter().map(|(c, tl)| (c, CatCheck::from_tally(&tl))).collect()
 }
@@ -1492,14 +1550,7 @@ pub fn revert(log: &mut Log, cats: &[Cat]) {
         log.w(Lvl::Info, "Removed apps are not reinstalled. Get Copilot / Microsoft 365 Copilot from the Microsoft Store if wanted (needs Windows Update service enabled).");
     }
     if cats.contains(&Cat::GodMode) {
-        let g = godmode_path();
-        if g.exists() {
-            match std::fs::remove_dir_all(&g) {
-                Ok(()) => log.w(Lvl::Set, format!("{} : present -> removed", g.display())),
-                Err(e) => log.error(Cat::GodMode, "the God Mode folder", "couldn't remove", &e),
-            }
-        }
-        forget(&format!("GODMODE|{}", g.display()));
+        revert_godmode(log);
     }
     let e = log.errors;
     if e == 0 {
@@ -1579,7 +1630,7 @@ mod check_tests {
         assert_eq!(before, after, "the check must not create state.json or log files");
         let cats: Vec<Cat> = res.iter().map(|(c, _)| *c).collect();
         assert!(!cats.contains(&Cat::Cleanup) && !cats.contains(&Cat::OneDrive));
-        for c in [Cat::Updates, Cat::Notifications, Cat::BlockWin11, Cat::Copilot, Cat::Spotlight, Cat::GodMode] {
+        for c in [Cat::Updates, Cat::Notifications, Cat::BlockWin11, Cat::Copilot, Cat::Spotlight, Cat::StartSearch, Cat::Scoobe, Cat::GodMode] {
             assert!(cats.contains(&c), "{c:?} missing");
         }
         // Not elevated: Copilot's app list cannot be read, so it can never claim Applied.

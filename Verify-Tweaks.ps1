@@ -32,6 +32,7 @@ if ($temp) { Add-Result 'Updates' 'Temporary allow' 'WARN' "UPDATES TEMPORARILY 
 foreach ($e in Get-TweakManifest) {
     $info = Get-RegValueInfo -Path $e.Path -Name $e.Name
     $item = "$($e.Path)\$($e.Name)"
+    if ($e.MinBuild -and $os.CurrentBuild -lt $e.MinBuild) { Add-Result $e.Category $item 'SKIP' "Windows 11 (build $($e.MinBuild)+); skipped on this PC (build $($os.Build))"; continue }
     if ($e.Level -eq 'Hard' -and -not $hard) { Add-Result $e.Category $item 'SKIP' 'hard kill item; last apply was -PolicyOnly'; continue }
     if ($temp -and $script:TempLiftReg -contains $e.Name -and -not ($info.Existed -and ("$($info.Value)" -eq "$($e.Value)"))) { Add-Result $e.Category $item 'WARN' 'lifted by temporary allow'; continue }
     if ($info.Existed -and ("$($info.Value)" -eq "$($e.Value)")) {
@@ -105,10 +106,10 @@ foreach ($fam in $script:CopilotFamilies) {
 }
 if (@(Get-Process -Name 'Copilot','Microsoft.Copilot' -ErrorAction SilentlyContinue).Count -gt 0) { Add-Result 'Copilot' 'Copilot process' 'FAIL' 'running' } else { Add-Result 'Copilot' 'Copilot process' 'PASS' 'not running' }
 
-# God Mode
-$desk = [Environment]::GetFolderPath('Desktop'); if (-not $desk) { $desk = Join-Path $env:USERPROFILE 'Desktop' }
-$gm = Join-Path $desk 'God Mode.{ED7BA470-8E54-465E-825C-99712043E01C}'
-if (Test-Path -LiteralPath $gm) { Add-Result 'GodMode' $gm 'PASS' 'exists' } else { Add-Result 'GodMode' $gm 'FAIL' 'missing' }
+# God Mode (user Desktop or Public Desktop; any matching folder name)
+$gms = @(Get-GodModeFolders)
+if ($gms.Count -eq 0) { Add-Result 'GodMode' 'God Mode folder' 'FAIL' 'no God Mode folder on the Desktop or Public Desktop' }
+else { foreach ($gm in $gms) { Add-Result 'GodMode' $gm 'PASS' 'exists' } }
 
 # Re-apply task (optional)
 $rt = Get-ScheduledTask -TaskPath '\Win10Tweaks\' -TaskName 'Reapply-Tweaks' -ErrorAction SilentlyContinue

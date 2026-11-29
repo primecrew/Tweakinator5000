@@ -9,19 +9,23 @@ pub enum Cat {
     BlockWin11,
     Copilot,
     Spotlight,
+    StartSearch,
+    Scoobe,
     GodMode,
     /// OneDrive removal wizard only. Deliberately NOT in Cat::ALL: Apply all / Revert all never touch OneDrive.
     OneDrive,
 }
 
 impl Cat {
-    pub const ALL: [Cat; 7] = [
+    pub const ALL: [Cat; 9] = [
         Cat::Cleanup,
         Cat::Updates,
         Cat::Notifications,
         Cat::BlockWin11,
         Cat::Copilot,
         Cat::Spotlight,
+        Cat::StartSearch,
+        Cat::Scoobe,
         Cat::GodMode,
     ];
     /// Name used in state.json "Category" (matches the PowerShell kit).
@@ -33,6 +37,8 @@ impl Cat {
             Cat::BlockWin11 => "BlockWin11",
             Cat::Copilot => "Copilot",
             Cat::Spotlight => "Spotlight",
+            Cat::StartSearch => "StartSearch",
+            Cat::Scoobe => "Scoobe",
             Cat::GodMode => "GodMode",
             Cat::OneDrive => "OneDrive",
         }
@@ -46,6 +52,8 @@ impl Cat {
             Cat::BlockWin11 => "Block Windows 11 upgrade",
             Cat::Copilot => "Remove Copilot",
             Cat::Spotlight => "Spotlight, news and widgets",
+            Cat::StartSearch => "Start search (no Bing / web results)",
+            Cat::Scoobe => "Setup prompts (Let's finish setting up)",
             Cat::GodMode => "God Mode folder",
             Cat::OneDrive => "OneDrive removal",
         }
@@ -58,6 +66,8 @@ impl Cat {
             Cat::BlockWin11 => "Block Windows 11 upgrade (pin Windows 10 22H2)",
             Cat::Copilot => "Remove Copilot and keep it gone",
             Cat::Spotlight => "Remove Spotlight, lock-screen tips, news feed, widgets",
+            Cat::StartSearch => "Remove Bing and web results from Start search",
+            Cat::Scoobe => "Turn off \"Let's finish setting up your device\" prompts",
             Cat::GodMode => "Create God Mode folder on Desktop",
             Cat::OneDrive => "OneDrive removal (wizard only)",
         }
@@ -218,7 +228,7 @@ pub const REG: &[RegItem] = &[
     r!(Notifications, WU, "SetUpdateNotificationLevel", Val::D(1), Core),
     r!(Notifications, WU, "UpdateNotificationLevel", Val::D(2), Core),
     r!(Notifications, r"HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings", "RestartNotificationsAllowed2", Val::D(0), BestEffort),
-    r!(Notifications, r"HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement", "ScoobeSystemSettingEnabled", Val::D(0), Core),
+    // ScoobeSystemSettingEnabled is on the Scoobe card (not duplicated here).
     // Block Windows 11
     r!(BlockWin11, WU, "TargetReleaseVersion", Val::D(1), Core),
     r!(BlockWin11, WU, "ProductVersion", Val::S("Windows 10"), Core),
@@ -240,7 +250,7 @@ pub const REG: &[RegItem] = &[
     r!(Spotlight, CDM, "SubscribedContent-338393Enabled", Val::D(0), Core),
     r!(Spotlight, CDM, "SubscribedContent-353694Enabled", Val::D(0), Core),
     r!(Spotlight, CDM, "SubscribedContent-353696Enabled", Val::D(0), Core),
-    r!(Spotlight, CDM, "SubscribedContent-310093Enabled", Val::D(0), Core),
+    // SubscribedContent-310093Enabled (Windows welcome / finish-setup experience) is on the Scoobe card.
     r!(Spotlight, CDM, "SystemPaneSuggestionsEnabled", Val::D(0), Core),
     r!(Spotlight, CDM, "SoftLandingEnabled", Val::D(0), Core),
     r!(Spotlight, CDM, "SilentInstalledAppsEnabled", Val::D(0), Core),
@@ -265,6 +275,24 @@ pub const REG: &[RegItem] = &[
     r!(Spotlight, DSH, "DisableWidgetsOnLockScreen", Val::D(1), BestEffort, win11),
     r!(Spotlight, ADV, "TaskbarDa", Val::D(0), BestEffort, win11),
     r!(Spotlight, r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search", "EnableDynamicContentInWSB", Val::D(0), Core),
+    // Start search: keep local apps/settings/files; do not disable the Windows Search service or indexing.
+    // Search highlights (EnableDynamicContentInWSB / IsDynamicSearchBoxEnabled) stay on the Spotlight card above — not duplicated here.
+    // DisableSearchBoxSuggestions is the documented 2004+ / Windows 11 method (Explorer policy; also stops web suggestions in Start).
+    r!(StartSearch, r"HKCU:\Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions", Val::D(1), Core),
+    // Official Search.admx policies (Microsoft documents ConnectedSearchUseWeb as Enterprise/Education-scoped; written on Pro too).
+    r!(StartSearch, r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search", "DisableWebSearch", Val::D(1), BestEffort),
+    r!(StartSearch, r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search", "ConnectedSearchUseWeb", Val::D(0), BestEffort),
+    // Optional companion: Search does not use this PC's location. Does not turn off local search.
+    r!(StartSearch, r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search", "AllowSearchToUseLocation", Val::D(0), BestEffort),
+    // Widely used per-user values (not a documented policy; still the usual consumer fix on Windows 10).
+    r!(StartSearch, r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Search", "BingSearchEnabled", Val::D(0), Core),
+    r!(StartSearch, r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Search", "CortanaConsent", Val::D(0), Core),
+    // Windows 11 Settings toggle: Privacy & security > Search > "Let search apps show results" / web searches.
+    r!(StartSearch, r"HKCU:\Software\Microsoft\Windows\CurrentVersion\SearchSettings", "IsGlobalWebSearchProviderToggleEnabled", Val::D(0), Core, win11),
+    // "Let's finish setting up your device" (SCOOBE). 338389 / 338393 / 353694 / 353696 stay on the Spotlight
+    // card only — not duplicated here. Search highlights stay on Spotlight as well.
+    r!(Scoobe, r"HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement", "ScoobeSystemSettingEnabled", Val::D(0), Core),
+    r!(Scoobe, CDM, "SubscribedContent-310093Enabled", Val::D(0), Core),
     // OneDrive blocks (written only by the wizard's Remove step; Microsoft Learn: OneDrive GPOs + Policy CSP System/DisableOneDriveFileSync)
     r!(OneDrive, OD_WINPOL, "DisableFileSyncNGSC", Val::D(1), Core),
     r!(OneDrive, OD_POL_CU, "DisablePersonalSync", Val::D(1), Core),
@@ -401,8 +429,94 @@ mod state_tests {
     fn actions_have_no_state() {
         assert!(!Cat::Cleanup.has_state());
         assert!(!Cat::OneDrive.has_state());
-        for c in [Cat::Updates, Cat::Notifications, Cat::BlockWin11, Cat::Copilot, Cat::Spotlight, Cat::GodMode] {
+        for c in [Cat::Updates, Cat::Notifications, Cat::BlockWin11, Cat::Copilot, Cat::Spotlight, Cat::StartSearch, Cat::Scoobe, Cat::GodMode] {
             assert!(c.has_state());
         }
+    }
+}
+
+/// CLSID for the All Tasks / "God Mode" shell folder. Matching is case-insensitive.
+pub const GODMODE_CLSID: &str = "{ED7BA470-8E54-465E-825C-99712043E01C}";
+
+/// True if `name` is a God Mode folder: exactly `{ED7BA470-…}` or it ends with `.{ED7BA470-…}` (case-insensitive).
+pub fn is_godmode_name(name: &str) -> bool {
+    let n = name.trim();
+    if n.is_empty() {
+        return false;
+    }
+    let n = n.to_ascii_lowercase();
+    let id = GODMODE_CLSID.to_ascii_lowercase();
+    n == id || n.ends_with(&format!(".{id}"))
+}
+
+/// Folders directly inside `dirs` whose names match [`is_godmode_name`]. Files are ignored. Does not follow a failed listing.
+pub fn find_godmode_folders(dirs: &[std::path::PathBuf]) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    for dir in dirs {
+        let Ok(rd) = std::fs::read_dir(dir) else { continue };
+        for e in rd.flatten() {
+            let p = e.path();
+            let Ok(ft) = e.file_type() else { continue };
+            if !ft.is_dir() {
+                continue;
+            }
+            let name = e.file_name();
+            if is_godmode_name(&name.to_string_lossy()) {
+                found.push(p);
+            }
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod godmode_name_tests {
+    use super::*;
+    use std::fs;
+    use std::path::PathBuf;
+
+    #[test]
+    fn typical_and_exact_names_match_case_insensitively() {
+        let id = GODMODE_CLSID;
+        assert!(is_godmode_name(&format!("God Mode.{id}")));
+        assert!(is_godmode_name(&format!("god mode.{id}").to_ascii_lowercase()));
+        assert!(is_godmode_name(&format!("All Tasks.{id}")));
+        assert!(is_godmode_name(id));
+        assert!(is_godmode_name(&id.to_ascii_lowercase()));
+        assert!(is_godmode_name(&format!("  {id}  ")));
+    }
+
+    #[test]
+    fn non_godmode_names_are_rejected() {
+        let id = GODMODE_CLSID;
+        assert!(!is_godmode_name("God Mode"));
+        assert!(!is_godmode_name("Desktop"));
+        assert!(!is_godmode_name(""));
+        assert!(!is_godmode_name(&format!("God Mode.{id}.bak")));
+        // The shell form without a dot is not in the accepted pattern.
+        assert!(!is_godmode_name(&format!("God Mode{id}")));
+        assert!(!is_godmode_name("God Mode.{not-a-guid}"));
+    }
+
+    #[test]
+    fn finder_sees_folders_on_user_or_public_desktop_and_ignores_files() {
+        let root = std::env::temp_dir().join(format!("pct-godmode-{}", std::process::id()));
+        let user = root.join("Desktop");
+        let public = root.join("PublicDesktop");
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&user).unwrap();
+        fs::create_dir_all(&public).unwrap();
+        fs::create_dir(user.join(format!("God Mode.{}", GODMODE_CLSID))).unwrap();
+        fs::create_dir(public.join(GODMODE_CLSID.to_ascii_lowercase())).unwrap();
+        fs::write(user.join(format!("God Mode.{}.txt", GODMODE_CLSID)), b"file").unwrap();
+        fs::create_dir(user.join("Ordinary Folder")).unwrap();
+        let found = find_godmode_folders(&[user.clone(), public.clone()]);
+        let _ = fs::remove_dir_all(&root);
+        let names: Vec<String> = found.iter().filter_map(|p| p.file_name().map(|n| n.to_string_lossy().to_string())).collect();
+        assert_eq!(found.len(), 2, "{names:?}");
+        assert!(names.iter().any(|n| n.eq_ignore_ascii_case(&format!("God Mode.{}", GODMODE_CLSID))));
+        assert!(names.iter().any(|n| n.eq_ignore_ascii_case(GODMODE_CLSID)));
+        // Empty / missing dirs are fine.
+        assert!(find_godmode_folders(&[PathBuf::from("/no/such/pct-godmode-dir")]).is_empty());
     }
 }

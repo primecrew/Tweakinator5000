@@ -15,6 +15,8 @@ pub const KIT: &[(&str, &str)] = &[
     ("scripts/Block-Windows11Upgrade.ps1", include_str!("../../scripts/Block-Windows11Upgrade.ps1")),
     ("scripts/Remove-Copilot.ps1", include_str!("../../scripts/Remove-Copilot.ps1")),
     ("scripts/Disable-LockScreenSpotlight.ps1", include_str!("../../scripts/Disable-LockScreenSpotlight.ps1")),
+    ("scripts/Disable-StartWebSearch.ps1", include_str!("../../scripts/Disable-StartWebSearch.ps1")),
+    ("scripts/Disable-ScoobePrompts.ps1", include_str!("../../scripts/Disable-ScoobePrompts.ps1")),
     ("scripts/New-GodModeFolder.ps1", include_str!("../../scripts/New-GodModeFolder.ps1")),
     ("scripts/Clear-SoftwareDistribution.ps1", include_str!("../../scripts/Clear-SoftwareDistribution.ps1")),
     ("scripts/Set-UpdateWindow.ps1", include_str!("../../scripts/Set-UpdateWindow.ps1")),
@@ -75,7 +77,17 @@ if ($busy) { Write-Warning 'Reboot pending / servicing in progress - cleanup ski
                 Val::D(d) => d.to_string(),
                 Val::S(t) => q(t),
             };
-            s.push_str(&format!("Set-Reg {} {} {} {}\n", q(it.path), q(it.name), it.val.kind(), v));
+            let line = format!("Set-Reg {} {} {} {}\n", q(it.path), q(it.name), it.val.kind(), v);
+            if it.min_build > 0 {
+                s.push_str(&format!(
+                    "$b=[int](Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion' -Name CurrentBuildNumber).CurrentBuildNumber; if($b -ge {mb}){{ {inner} }} else {{ Write-Host \"[SKIP] {target} is for Windows 11 (build {mb}+); skipped on this PC (build $b)\" }}\n",
+                    mb = it.min_build,
+                    inner = line.trim_end(),
+                    target = format!("{}\\{}", it.path, it.name),
+                ));
+            } else {
+                s.push_str(&line);
+            }
         }
         match c {
             Cat::Updates if !o.policy_only => {
@@ -104,11 +116,25 @@ if ($busy) { Write-Warning 'Reboot pending / servicing in progress - cleanup ski
                     s.push_str(&format!("New-Item -Path {} -Force | Out-Null\n", q(&format!(r"{DEPROV_ROOT}\{fam}"))));
                 }
             }
-            Cat::GodMode => s.push_str(&format!(
-                "$d=[Environment]::GetFolderPath('Desktop'); if(-not $d){{$d=Join-Path $env:USERPROFILE 'Desktop'}}; $g=Join-Path $d {}; if(-not (Test-Path -LiteralPath $g)){{ New-Item -ItemType Directory -Path $g | Out-Null; Write-Host \"[SET] $g created\" }}\n",
-                q(GODMODE_NAME)
-            )),
+            Cat::StartSearch => s.push_str("Write-Host '[INFO] Sign out or restart Explorer to see the change in Start search. Local search of apps, settings and files is not turned off.'\n"),
+            Cat::Scoobe => s.push_str("Write-Host '[INFO] The Let''s finish setting up your device prompt may already be on screen; it should stay away after a sign-out or the next time Windows would have shown it.'\n"),
+            Cat::GodMode => {
+                s.push_str(&format!(
+                    "$clsid={};\n",
+                    q(crate::catalog::GODMODE_CLSID)
+                ));
+                s.push_str(r#"function Test-GMName([string]$n){ $n -and (($n -ieq $clsid) -or $n.EndsWith('.'+$clsid, [StringComparison]::OrdinalIgnoreCase)) }
+$dirs=@(); $d=[Environment]::GetFolderPath('Desktop'); if(-not $d){$d=Join-Path $env:USERPROFILE 'Desktop'}; $dirs+=$d
+$p=[Environment]::GetFolderPath('CommonDesktopDirectory'); if(-not $p){ if($env:PUBLIC){$p=Join-Path $env:PUBLIC 'Desktop'} else {$p='C:\Users\Public\Desktop'} }; if($p -and $p -ne $d){$dirs+=$p}
+$found=@(); foreach($dir in $dirs){ if(Test-Path -LiteralPath $dir){ Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer -and (Test-GMName $_.Name) } | ForEach-Object { $found+=$_.FullName } } }
+if($found.Count -gt 0){ foreach($f in $found){ Write-Host "[SKIP] already present: $f" } } else { "#);
+                s.push_str(&format!(
+                    "$g=Join-Path $d {}; New-Item -ItemType Directory -Path $g | Out-Null; Write-Host \"[SET] $g created\" }}\n",
+                    q(GODMODE_NAME)
+                ));
+            }
             _ => {}
+
         }
     }
     s.push_str("\nWrite-Host 'Done. Reboot to finish.'\n}\n");
