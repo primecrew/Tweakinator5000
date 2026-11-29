@@ -64,6 +64,7 @@ pub const ID_RECALL: &str = "tweak-recall";
 pub const ID_TABS: &str = "topic-tabs";
 pub const ID_WIN11OVERVIEW: &str = "windows-11";
 pub const ID_DESKICONS: &str = "desktop-icon-layout";
+pub const ID_ICONCACHE: &str = "quick-fix-icon-cache";
 pub const ID_OSS: &str = "open-source-projects";
 pub const ID_UPDATER: &str = "app-updates";
 
@@ -177,6 +178,7 @@ const TOPICS: &[Topic] = &[
     Topic { id: ID_TABS, title: "Topic tabs", prose: TABS, cat: None },
     Topic { id: ID_WIN11OVERVIEW, title: "Windows 11 in this app", prose: WIN11OVERVIEW, cat: None },
     Topic { id: ID_DESKICONS, title: "Save and restore the desktop icon layout", prose: DESKICONS, cat: None },
+    Topic { id: ID_ICONCACHE, title: "Rebuild icon cache (Quick fix)", prose: ICONCACHE, cat: None },
     Topic { id: ID_OSS, title: "Recommended open-source projects", prose: OSS, cat: None },
     Topic { id: ID_UPDATER, title: "Checking for app updates", prose: UPDATER, cat: None },
     Topic { id: ID_THEMES, title: "Themes and text size", prose: THEMES, cat: None },
@@ -374,7 +376,7 @@ The main window groups tweaks into browser-style topic tabs:
 • Explorer & Desktop — God Mode, File Explorer behaviour, and the optional zip-folders tweak.
 • Privacy & Clutter — Spotlight, Copilot, the finish-setting-up prompt, account nags, and Recall / Click to Do when those features are present.
 • Cleanup — SoftwareDistribution cleanup and Clean temp files.
-• Tools — desktop icon layout save/restore, the OneDrive wizard, and the PowerShell fallback.
+• Tools — Quick fixes (rebuild the icon cache), desktop icon layout save/restore, the OneDrive wizard, and the PowerShell fallback.
 
 Cards that do not apply to the running OS are hidden entirely (for example “Block the Windows 11 upgrade” on Windows 11, or “Start button on the left” on Windows 10). Windows 11-only cards show a small “Windows 11” tag. Apply all, Verify, and the launch already-applied check skip hidden cards. Opt-in cards (off by default) are only applied when you tick them.
 
@@ -628,6 +630,31 @@ Restore asks for confirmation, then writes the saved values back and offers an E
 
 How to undo a restore
 • Restore an earlier snapshot, or rearrange the icons by hand. This tool does not use the tweak Revert button.
+";
+
+const ICONCACHE: &str = "\
+On the Tools tab, Quick fixes are one-shot repairs. They are not tweaks: they are not part of Apply all, and there is no Verify or Revert for them. The already-applied check does not cover them.
+
+Rebuild icon cache (missing Start tile/icons)
+When to use: a pinned Start tile disappears (blank or missing) after you click it, but the app still launches from search. This is usually a ghost pin plus an icon cache glitch.
+
+What it does
+• Asks you to confirm. Explorer will restart: the taskbar and desktop may flicker, and any open File Explorer windows will close.
+• Stops explorer.exe, deletes only iconcache* files in the signed-in account’s %LOCALAPPDATA%\\Microsoft\\Windows\\Explorer folder, then starts Explorer again. thumbcache* files and every other folder are left alone.
+• Files that are still in use are skipped and counted; they are not treated as a hard failure. Explorer is always restarted, even if some files could not be deleted.
+• The result is written to the on-screen log and the log file, and a summary uses the same Show details / Open log folder / Copy details layout as Apply.
+
+If this app is running as a different administrator than the person signed in to Windows, it tries to rebuild the signed-in account’s cache (not the elevated account’s). A warning is shown if it has to fall back.
+
+Ghost-pin workaround
+If the tile is still missing after the cache is rebuilt: search for the app, right-click it, choose Unpin from Start (even if the tile is already gone), then Pin to Start again.
+
+The same repair is in the PowerShell kit as scripts\\Repair-IconCache.ps1 and scripts\\Repair-IconCache.bat.
+
+Verification
+• Open Start and check the tile.
+• In PowerShell: Get-ChildItem $env:LOCALAPPDATA\\Microsoft\\Windows\\Explorer\\iconcache* — new files with fresh timestamps mean the cache was recreated.
+• Get-Process explorer — Explorer should be running.
 ";
 
 const OSS: &str = "\
@@ -1088,6 +1115,7 @@ From the kit
 • Double-click Apply-All-Tweaks.cmd for a UAC prompt, or run the scripts from an elevated PowerShell window. -WhatIf is a dry run.
 • scripts\\Set-UpdateWindow.ps1 -Allow / -Restore is Temporary allow / Restore kill (the script has no timer).
 • scripts\\Remove-OneDrive.ps1 is the wizard’s script equivalent (a read-only check by default).
+• scripts\\Repair-IconCache.ps1 (and scripts\\Repair-IconCache.bat) rebuilds the icon cache for a missing Start tile. It is a one-shot repair, not part of Apply-All-Tweaks.ps1.
 
 The PowerShell kit and the GUI share the same state.json format and the same setting paths.
 ";

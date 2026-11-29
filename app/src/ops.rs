@@ -47,6 +47,8 @@ pub struct ApplySummary {
     pub skip: usize,
     pub errors: usize,
     pub problems: Vec<Problem>,
+    /// Footer after the counts. None = the usual "reboot, then Verify" line.
+    pub next: Option<String>,
 }
 
 /// Shown at the top of the on-screen log in Beginner mode, and written once at the start of Apply.
@@ -142,14 +144,58 @@ impl Log {
         let _ = self.tx.send(Msg::Done(s.into()));
     }
     pub fn emit_summary(&self, title: impl Into<String>) {
+        self.emit_summary_ex(title, None);
+    }
+    pub fn emit_summary_ex(&self, title: impl Into<String>, next: Option<String>) {
         let _ = self.tx.send(Msg::Summary(ApplySummary {
             title: title.into(),
             set: self.sets,
             skip: self.skips,
             errors: self.errors,
             problems: self.problems.clone(),
+            next,
         }));
     }
+}
+
+/// One-shot icon cache rebuild. Not a tweak: no state.json, no Verify/Revert, not part of Apply all.
+pub fn rebuild_icon_cache(log: &mut Log) {
+    let (dir, warn) = sys::icon_cache_dir();
+    log.w(Lvl::Info, format!("Rebuilding the icon cache in {}", dir.display()));
+    if let Some(w) = warn {
+        log.w(Lvl::Warn, w);
+    }
+    // Stop Explorer first so iconcache files are less likely to be locked, then delete, then start it again.
+    let _ = sys::run("taskkill.exe", &["/F", "/IM", "explorer.exe"]);
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let result = crate::iconcache::delete_icon_cache_files(&dir);
+    if result.dir_missing {
+        log.w(Lvl::Warn, format!("Folder not found: {}. Explorer will still be started.", dir.display()));
+    }
+    for name in &result.deleted_names {
+        log.w(Lvl::Set, format!("{name} : present -> deleted"));
+    }
+    for (name, reason) in &result.skipped {
+        log.w(Lvl::Skip, format!("{name} : in use or could not be deleted ({reason}); left in place"));
+    }
+    log.w(
+        Lvl::Info,
+        format!(
+            "Deleted {} iconcache file(s); skipped {} (in use or not removable).",
+            result.deleted,
+            result.skipped.len()
+        ),
+    );
+    match sys::start_explorer() {
+        Ok(()) => log.w(Lvl::Set, "Explorer : running -> restarted"),
+        Err(e) => log.error_opt(None, "Explorer", "couldn't restart", e),
+    }
+    log.emit_summary_ex("Rebuild icon cache finished", Some(crate::iconcache::NEXT_STEPS.to_string()));
+    log.done(format!(
+        "Rebuild icon cache: {} deleted, {} skipped",
+        result.deleted,
+        result.skipped.len()
+    ));
 }
 
 // ---------------- state.json ----------------

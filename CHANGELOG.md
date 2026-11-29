@@ -2,6 +2,14 @@
 
 User-facing history for PrimeCrew Tweakinator 5000.
 
+## 1.6.1
+
+- New **Quick fixes** card on the Tools tab. The first (and currently only) entry is **Rebuild icon cache (missing Start tile/icons)**. Use it when a pinned Start tile disappears (blank or missing) after you click it, but the app still launches from search — usually a ghost pin plus an icon cache glitch. This is a one-shot repair, not a tweak: it is not part of Apply all, has no Verify or Revert, and is not included in the already-applied check.
+- A confirm dialog warns that Explorer will restart (the taskbar and desktop may flicker, and open File Explorer windows close). The app stops explorer.exe, deletes only `iconcache*` files in the signed-in account’s `%LOCALAPPDATA%\Microsoft\Windows\Explorer` folder (never `thumbcache*`, and never any other folder), then starts Explorer again even if some files could not be deleted. Files still in use are skipped and counted. The result is written to the GUI log and shown in the same problem-summary window as Apply (Show details, Open log folder, Copy details).
+- If the app was elevated with a different administrator account, it tries to rebuild the signed-in user’s cache rather than the elevated account’s, and warns if it has to fall back.
+- If the tile is still missing afterwards, the card, confirm window, and Help describe the ghost-pin workaround: search the app, right-click, Unpin from Start (even if the tile is gone), then Pin to Start again.
+- PowerShell kit: `scripts/Repair-IconCache.ps1` and `scripts/Repair-IconCache.bat` (the batch file matches the confirmed Explorer icon-cache rebuild). Both include verification steps: new `iconcache*` files with fresh timestamps, `explorer` running, and the tile visible in Start.
+
 ## 1.6.0
 
 - Windows 11 support is now first-class, alongside Windows 10. Tweaks are grouped into topic tabs: Updates, Start & Taskbar, Explorer & Desktop, Privacy & Clutter, Cleanup, and Tools. Apply all still covers every visible, default-on card across all tabs. Cards that do not apply to the running OS are hidden (for example “Block the Windows 11 upgrade” on Windows 11, and “Start button on the left” on Windows 10). Windows 11-only cards show a small tag. Verify and the launch already-applied check also skip hidden cards. Windows 11 is detected as build 22000 or later.

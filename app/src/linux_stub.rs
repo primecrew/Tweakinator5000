@@ -53,6 +53,7 @@ pub mod ops {
         pub skip: usize,
         pub errors: usize,
         pub problems: Vec<Problem>,
+        pub next: Option<String>,
     }
 
     pub const LOG_LEGEND: &str = "'Access denied' followed by SET means Windows resisted and the app handled it. Only red ERROR lines need attention.";
@@ -107,7 +108,26 @@ pub mod ops {
         pub fn done(&self, s: impl Into<String>) {
             let _ = self.tx.send(Msg::Done(s.into()));
         }
-        pub fn emit_summary(&self, _title: impl Into<String>) {}
+        pub fn emit_summary(&self, title: impl Into<String>) {
+            self.emit_summary_ex(title, None);
+        }
+        pub fn emit_summary_ex(&self, title: impl Into<String>, next: Option<String>) {
+            let _ = self.tx.send(Msg::Summary(ApplySummary {
+                title: title.into(),
+                set: self.sets,
+                skip: self.skips,
+                errors: self.errors,
+                problems: self.problems.clone(),
+                next,
+            }));
+        }
+    }
+
+    pub fn rebuild_icon_cache(log: &mut Log) {
+        let (dir, _) = super::sys::icon_cache_dir();
+        log.w(Lvl::Info, format!("Rebuild icon cache (preview only): would delete iconcache* in {}", dir.display()));
+        log.emit_summary_ex("Rebuild icon cache finished", Some(crate::iconcache::NEXT_STEPS.to_string()));
+        log.done("Rebuild icon cache: preview only");
     }
 
     pub fn load_state() -> Map<String, Value> {
@@ -250,6 +270,16 @@ pub mod sys {
     pub fn app_data_dir() -> PathBuf {
         local_app_data().join("PrimeCrew").join("Tweakinator5000")
     }
+    pub fn session_profile_dir() -> Option<PathBuf> {
+        None
+    }
+    pub fn session_local_app_data() -> (PathBuf, Option<String>) {
+        (local_app_data(), None)
+    }
+    pub fn icon_cache_dir() -> (PathBuf, Option<String>) {
+        // Windows-looking path so screenshots match a real PC (this preview build does not delete anything).
+        (PathBuf::from(r"C:\Users\Admin\AppData\Local\Microsoft\Windows\Explorer"), None)
+    }
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct DisplaySetup {
         pub width: i32,
@@ -271,6 +301,9 @@ pub mod sys {
         Some("7-Zip".into())
     }
     pub fn restart_explorer() -> Result<(), String> {
+        Ok(())
+    }
+    pub fn start_explorer() -> Result<(), String> {
         Ok(())
     }
     pub fn folder_is_writable(dir: &std::path::Path) -> bool {

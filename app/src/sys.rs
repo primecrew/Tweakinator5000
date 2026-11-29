@@ -687,6 +687,100 @@ pub fn app_data_dir() -> std::path::PathBuf {
     local_app_data().join("PrimeCrew").join("Tweakinator5000")
 }
 
+/// Profile directory of the signed-in session user (ProfileList), when it can be resolved.
+pub fn session_profile_dir() -> Option<std::path::PathBuf> {
+    let sess = session_user()?;
+    profile_dir_for_account(&sess)
+}
+
+fn sid_string_for_account(account: &str) -> Option<String> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows_sys::Win32::Security::LookupAccountNameW;
+    let name: Vec<u16> = account.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut sid_len = 0u32;
+    let mut dom_len = 0u32;
+    let mut use_ty = 0i32;
+    unsafe {
+        LookupAccountNameW(std::ptr::null(), name.as_ptr(), std::ptr::null_mut(), &mut sid_len, std::ptr::null_mut(), &mut dom_len, &mut use_ty);
+    }
+    if sid_len == 0 {
+        return None;
+    }
+    let mut sid = vec![0u8; sid_len as usize];
+    let mut dom = vec![0u16; (dom_len.max(1)) as usize];
+    let ok = unsafe {
+        LookupAccountNameW(std::ptr::null(), name.as_ptr(), sid.as_mut_ptr() as _, &mut sid_len, dom.as_mut_ptr(), &mut dom_len, &mut use_ty)
+    };
+    if ok == 0 {
+        return None;
+    }
+    let mut p: windows_sys::core::PWSTR = std::ptr::null_mut();
+    let ok = unsafe { ConvertSidToStringSidW(sid.as_ptr() as _, &mut p) };
+    if ok == 0 || p.is_null() {
+        return None;
+    }
+    let s = wide_to_string(p);
+    unsafe {
+        LocalFree(p as _);
+    }
+    Some(s)
+}
+
+fn profile_dir_for_account(account: &str) -> Option<std::path::PathBuf> {
+    let base = r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList";
+    if let Some(sid) = sid_string_for_account(account) {
+        if let Cur::S(img) = reg_get(&format!("{base}\\{sid}"), "ProfileImagePath") {
+            let p = std::path::PathBuf::from(expand_env(&img));
+            if p.is_dir() {
+                return Some(p);
+            }
+        }
+    }
+    let short = account.rsplit_once('\\').map(|(_, u)| u).unwrap_or(account);
+    let short_l = short.to_ascii_lowercase();
+    for sid in reg_subkeys(base) {
+        if !sid.starts_with("S-1-5-21-") {
+            continue;
+        }
+        let Cur::S(img) = reg_get(&format!("{base}\\{sid}"), "ProfileImagePath") else { continue };
+        let p = std::path::PathBuf::from(expand_env(&img));
+        let name = p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+        if name == short_l && p.is_dir() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// Local AppData of the person signed in to this session. When this process was elevated with a
+/// different administrator account, HKCU / %LOCALAPPDATA% belong to that administrator; this
+/// follows the interactive user's profile instead (ProfileList). Falls back to this process's
+/// Local AppData if the session profile cannot be resolved.
+pub fn session_local_app_data() -> (std::path::PathBuf, Option<String>) {
+    match user_mismatch() {
+        None => (local_app_data(), None),
+        Some((me, who)) => {
+            if let Some(prof) = session_profile_dir() {
+                let local = prof.join("AppData").join("Local");
+                if local.is_dir() {
+                    return (local, Some(format!("This app is running as {me}, but {who} is signed in. The icon cache of {who} will be rebuilt.")));
+                }
+            }
+            (
+                local_app_data(),
+                Some(format!("This app is running as {me}, but {who} is signed in, and the signed-in profile could not be resolved. The cache in this process's Local AppData will be used. Sign in as {who} and run this again if the missing tile is on that account.")),
+            )
+        }
+    }
+}
+
+/// (`<LocalAppData>\Microsoft\Windows\Explorer`, optional warning).
+pub fn icon_cache_dir() -> (std::path::PathBuf, Option<String>) {
+    let (local, warn) = session_local_app_data();
+    (crate::iconcache::cache_dir_in(&local), warn)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DisplaySetup {
     pub width: i32,
@@ -812,7 +906,11 @@ pub fn archive_app_registered() -> Option<String> {
 pub fn restart_explorer() -> Result<(), String> {
     let _ = run("taskkill.exe", &["/F", "/IM", "explorer.exe"]);
     std::thread::sleep(std::time::Duration::from_millis(400));
-    // Prefer an unelevated restart so the shell does not come back with a full admin token.
+    start_explorer()
+}
+
+/// Start Explorer, preferring an unelevated launch so the shell does not come back with a full admin token.
+pub fn start_explorer() -> Result<(), String> {
     if shell_open_unelevated(r"C:\Windows\explorer.exe") {
         return Ok(());
     }

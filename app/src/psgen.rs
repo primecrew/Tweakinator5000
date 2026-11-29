@@ -37,6 +37,8 @@ pub const KIT: &[(&str, &str)] = &[
     ("scripts/Clear-SoftwareDistribution.ps1", include_str!("../../scripts/Clear-SoftwareDistribution.ps1")),
     ("scripts/Set-UpdateWindow.ps1", include_str!("../../scripts/Set-UpdateWindow.ps1")),
     ("scripts/Remove-OneDrive.ps1", include_str!("../../scripts/Remove-OneDrive.ps1")),
+    ("scripts/Repair-IconCache.ps1", include_str!("../../scripts/Repair-IconCache.ps1")),
+    ("scripts/Repair-IconCache.bat", include_str!("../../scripts/Repair-IconCache.bat")),
 ];
 
 /// Writes the embedded kit to <dir>. Returns the folder written.

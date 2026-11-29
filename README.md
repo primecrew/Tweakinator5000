@@ -6,12 +6,12 @@ PrimeCrew Tweakinator 5000 is a small Windows 10 and Windows 11 utility from **P
 
 ## Download
 
-Get the latest files from the **[Releases page](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/latest)** (no GitHub account needed). The current release is **v1.6.0**.
+Get the latest files from the **[Releases page](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/latest)** (no GitHub account needed). The current release is **v1.6.1**.
 
-- **Installer version (recommended)** — [PrimeCrewTweakinator5000-v1.6.0-setup.exe](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/download/v1.6.0/PrimeCrewTweakinator5000-v1.6.0-setup.exe)  
+- **Installer version (recommended)** — [PrimeCrewTweakinator5000-v1.6.1-setup.exe](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/download/v1.6.1/PrimeCrewTweakinator5000-v1.6.1-setup.exe)  
   A normal setup. It adds a Start menu entry under PrimeCrew Software and appears in Add/Remove Programs.
 
-- **Portable version (no install) — [PrimeCrewTweakinator5000-v1.6.0-win64.zip](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/download/v1.6.0/PrimeCrewTweakinator5000-v1.6.0-win64.zip)**  
+- **Portable version (no install) — [PrimeCrewTweakinator5000-v1.6.1-win64.zip](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/download/v1.6.1/PrimeCrewTweakinator5000-v1.6.1-win64.zip)**  
   Unzip anywhere, run `PrimeCrewTweakinator5000.exe`. Nothing gets installed, and you can run it from a USB stick.
 
 Each release also includes a `SHA256SUMS.txt` of the setup and the zip, which the in-app updater checks before installing an update.
@@ -43,7 +43,7 @@ A portable, admin-only GUI (Rust, eframe/egui) for a small set of Windows 10 and
 
 You tick the tweaks you want, review the exact changes, and confirm. The default path creates a System Restore point first (Apply aborts if that fails while the box is ticked). Afterward you can **Verify** (read-only PASS / FAIL / WARN) or **Revert** (restores the values recorded in `state.json`). A **Copy PowerShell** button puts an equivalent self-contained script on the clipboard, and **Export PS kit** writes the script folder next to the exe.
 
-The OneDrive removal wizard and **Clean temp files** are separate, guided tools. Neither is ever part of Apply all.
+The OneDrive removal wizard, **Clean temp files**, and **Quick fixes** (on the Tools tab) are separate, guided tools. None of them is ever part of Apply all.
 
 ## Feature summary
 
@@ -69,7 +69,7 @@ When the app opens (and after every Apply or Revert, or when you click **Re-chec
 
 - Tick an already-applied tweak again to re-apply it (or to revert it with Revert selected). A box you changed by hand is left alone by the check.
 - **Apply all** skips tweaks that are already applied and the confirm window says how many.
-- SoftwareDistribution cleanup and Clean temp files are actions, not settings, so they get no tag and behave as before.
+- SoftwareDistribution cleanup, Clean temp files, and Quick fixes are actions, not settings, so they get no tag and behave as before.
 - Windows 11-only values are not checked on Windows 10, so they never cause “Partly applied”.
 - A check that needs Administrator rights (installed apps, firewall rules) and cannot be read shows **Status unknown** instead of guessing.
 
@@ -142,6 +142,20 @@ Safety rules: files and folders changed in the last 24 hours are left alone (Exp
 
 ![After cleaning: files in use can be finished at the next restart](docs/screenshots/09-clean-temp-restart.png)
 
+### Quick fixes (icon cache)
+
+![Tools tab: Quick fixes, with Rebuild icon cache selected](docs/screenshots/21-tab-tools.png)
+
+On the **Tools** tab, **Quick fixes** are one-shot repairs. They are not tweaks: they are not part of Apply all, and there is no Verify or Revert for them.
+
+**Rebuild icon cache (missing Start tile/icons)** is for when a pinned Start tile disappears (blank or missing) after you click it, but the app still launches from search. This is usually a ghost pin plus an icon cache glitch. A confirm dialog warns that Explorer will restart (the taskbar and desktop may flicker, and open File Explorer windows close). The app then stops `explorer.exe`, deletes only `iconcache*` files in the signed-in account’s `%LOCALAPPDATA%\Microsoft\Windows\Explorer` folder (never `thumbcache*`, and never any other folder), and starts Explorer again even if some files could not be deleted. Files still in use are skipped and counted. The result is written to the GUI log and shown in the same problem-summary style as Apply.
+
+![Confirm: Explorer will restart before the icon cache is rebuilt](docs/screenshots/22-quick-fix-icon-cache.png)
+
+If the tile is still missing afterwards: search the app, right-click, **Unpin from Start** (even if the tile is already gone), then **Pin to Start** again.
+
+The same repair is in the PowerShell kit as `scripts\Repair-IconCache.ps1` and `scripts\Repair-IconCache.bat`. Verification after running either script: `Get-ChildItem $env:LOCALAPPDATA\Microsoft\Windows\Explorer\iconcache*` should show new files with fresh timestamps (the cache was recreated), `Get-Process explorer` should show Explorer running, and the tile should appear again in Start. If it does not, use the ghost-pin workaround above.
+
 ### Menu bar, Help, and About
 
 A classic menu bar sits across the top:
@@ -151,7 +165,7 @@ A classic menu bar sits across the top:
 - **Options** — Expert mode (off by default, saved in `ui.json`). Apply-time checkboxes (restore point, policy only, keep Microsoft 365, cleanup override) stay in the Apply options card.
 - **Help** — Help contents (F1), and **About PrimeCrew Tweakinator 5000…**
 
-The Help window is resizable, with a topic list on the left and readable text on the right. It covers getting started, the pre-flight check, Clean temp files, every tweak (what it changes, why you might want it, risks, and how to undo it — registry lists are generated from the same catalog the app uses), Temporary allow, the OneDrive wizard step by step, themes, the PowerShell fallback, how to read the log, logs and saved state, uninstalling, and known limits. A small “Help” link on each tweak and in the wizard opens the matching topic.
+The Help window is resizable, with a topic list on the left and readable text on the right. It covers getting started, the pre-flight check, Clean temp files, Quick fixes (rebuild the icon cache), every tweak (what it changes, why you might want it, risks, and how to undo it — registry lists are generated from the same catalog the app uses), Temporary allow, the OneDrive wizard step by step, themes, the PowerShell fallback, how to read the log, logs and saved state, uninstalling, and known limits. A small “Help” link on each tweak and in the wizard opens the matching topic.
 
 Circled question marks (a “?” inside a circle, not a “(?)” label) sit next to settings, actions and wizard steps. Hover for a short explanation; click to open that Help topic. They are shown in Beginner mode and, more quietly, in Expert mode.
 
@@ -173,7 +187,7 @@ The log has a Beginner-mode legend: “'Access denied' followed by SET means Win
 
 ### PowerShell fallback kit
 
-The same tweaks as scripts in this folder (`Apply-All-Tweaks.ps1` / `.cmd`, `Verify-Tweaks.ps1`, `Revert-Tweaks.ps1`, and `scripts\`). Double-click `Apply-All-Tweaks.cmd` for a UAC prompt, or run from an elevated PowerShell window. `-WhatIf` is a dry run. `scripts\Set-UpdateWindow.ps1 -Allow` / `-Restore` is the Temporary allow / Restore kill path (no timer in the script). `scripts\Remove-OneDrive.ps1` is the wizard's script equivalent (read-only check by default). From the GUI: **Copy PowerShell (selected)** and **Export PS kit**.
+The same tweaks as scripts in this folder (`Apply-All-Tweaks.ps1` / `.cmd`, `Verify-Tweaks.ps1`, `Revert-Tweaks.ps1`, and `scripts\`). Double-click `Apply-All-Tweaks.cmd` for a UAC prompt, or run from an elevated PowerShell window. `-WhatIf` is a dry run. `scripts\Set-UpdateWindow.ps1 -Allow` / `-Restore` is the Temporary allow / Restore kill path (no timer in the script). `scripts\Remove-OneDrive.ps1` is the wizard's script equivalent (read-only check by default). `scripts\Repair-IconCache.ps1` and `scripts\Repair-IconCache.bat` rebuild the icon cache for a missing Start tile (a one-shot repair, not part of Apply all). From the GUI: **Copy PowerShell (selected)** and **Export PS kit**.
 
 ## Safety notes and known limits
 
@@ -282,8 +296,8 @@ Output: `app/target/x86_64-pc-windows-gnullvm/release/PrimeCrewTweakinator5000.e
 Release artifacts:
 
 ```
-PrimeCrewTweakinator5000-v1.6.0-setup.exe
-PrimeCrewTweakinator5000-v1.6.0-win64.zip
+PrimeCrewTweakinator5000-v1.6.1-setup.exe
+PrimeCrewTweakinator5000-v1.6.1-win64.zip
 SHA256SUMS.txt
   PrimeCrewTweakinator5000/PrimeCrewTweakinator5000.exe
   PrimeCrewTweakinator5000/README.md

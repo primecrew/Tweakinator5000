@@ -4,6 +4,7 @@
 
 mod catalog;
 mod help;
+mod iconcache;
 mod problem;
 mod psgen;
 mod tempclean;
@@ -115,6 +116,7 @@ mod gui {
         TempAllow,
         Od(OdAct),
         Tc(TcAct),
+        QuickFix,
     }
 
     /// Duration presets for "Temporarily allow updates" (minutes; 0 = until Restore is clicked).
@@ -132,6 +134,7 @@ mod gui {
         TabPrivacy,
         TabCleanup,
         TabTools,
+        QuickFixConfirm,
         Help,
         Tip,
         About,
@@ -856,6 +859,14 @@ mod gui {
                     self.about_open = false;
                     self.confirm = None;
                 }
+                ShotPhase::QuickFixConfirm => {
+                    self.tab = Tab::Tools;
+                    self.layouts = deskicons::list();
+                    self.help_open = false;
+                    self.about_open = false;
+                    self.summary = None;
+                    self.confirm = Some(Pending::QuickFix);
+                }
                 ShotPhase::Help => {
                     self.help_open = true;
                     self.about_open = false;
@@ -919,6 +930,7 @@ At line:1 char:1",
                             skip: 8,
                             errors: 1,
                             problems: vec![p],
+                            next: None,
                         });
                     }
                 }
@@ -963,6 +975,7 @@ At line:1 char:1",
                     ShotPhase::TabPrivacy => "19-tab-privacy-clutter.png",
                     ShotPhase::TabCleanup => "20-tab-cleanup.png",
                     ShotPhase::TabTools => "21-tab-tools.png",
+                    ShotPhase::QuickFixConfirm => "22-quick-fix-icon-cache.png",
                     ShotPhase::Help => "02-help-window.png",
                     ShotPhase::Tip => "03-help-tip.png",
                     ShotPhase::About => "04-about-popup.png",
@@ -991,7 +1004,8 @@ At line:1 char:1",
                     ShotPhase::TabExplorer => ShotPhase::TabPrivacy,
                     ShotPhase::TabPrivacy => ShotPhase::TabCleanup,
                     ShotPhase::TabCleanup => ShotPhase::TabTools,
-                    ShotPhase::TabTools => ShotPhase::Help,
+                    ShotPhase::TabTools => ShotPhase::QuickFixConfirm,
+                    ShotPhase::QuickFixConfirm => ShotPhase::Help,
                     ShotPhase::Help => ShotPhase::Tip,
                     ShotPhase::Tip => ShotPhase::About,
                     ShotPhase::About => ShotPhase::Preflight,
@@ -1013,7 +1027,7 @@ At line:1 char:1",
             shot.frames = shot.frames.saturating_add(1);
             let need = match shot.phase {
                 ShotPhase::TempScan => 40,
-                ShotPhase::TabStart | ShotPhase::TabExplorer | ShotPhase::TabPrivacy | ShotPhase::TabCleanup | ShotPhase::TabTools => 18,
+                ShotPhase::TabStart | ShotPhase::TabExplorer | ShotPhase::TabPrivacy | ShotPhase::TabCleanup | ShotPhase::TabTools | ShotPhase::QuickFixConfirm => 18,
                 ShotPhase::Preflight | ShotPhase::ApplyAll | ShotPhase::Summary | ShotPhase::TempConfirm | ShotPhase::TempDone => 18,
                 _ => 10,
             };
@@ -1059,9 +1073,9 @@ At line:1 char:1",
             if let Some(s) = finished {
                 self.status = s;
                 self.rx = None;
-                if self.job != "Verify" {
+                if self.job != "Verify" && self.job != "IconCache" {
                     // Apply / Revert / Temporary allow / Restore changed settings: look again, and let the check
-                    // untick whatever is now fully in place.
+                    // untick whatever is now fully in place. Icon cache is a one-shot repair, not a tweak.
                     self.touched = [false; Cat::ALL.len()];
                     self.recheck = true;
                 }
@@ -1283,7 +1297,8 @@ At line:1 char:1",
                         });
                     }
                     ui.add_space(8.0);
-                    ui.add(egui::Label::new(RichText::new("Next: reboot this PC, then click Verify (read-only) to confirm everything stuck.").color(k.info)).wrap());
+                    let next = sum.next.as_deref().unwrap_or("Next: reboot this PC, then click Verify (read-only) to confirm everything stuck.");
+                    ui.add(egui::Label::new(RichText::new(next).color(k.info)).wrap());
                     help::link(ui, help::ID_LOG_GUIDE);
                     ui.add_space(10.0);
                     ui.horizontal_wrapped(|ui| {
@@ -1313,6 +1328,73 @@ At line:1 char:1",
             }
         }
 
+
+        fn quickfix_card(&mut self, ui: &mut egui::Ui, expert: bool, busy: bool) {
+            let k = theme::t();
+            theme::card(ui, "Quick fixes", |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(egui::Label::new(RichText::new("One-shot repairs. These are not tweaks: they are not part of Apply all, and there is no Verify or Revert for them.").color(k.muted)).wrap());
+                    help::mark(ui, "Rebuilds the Windows icon cache used by Start tiles and shortcuts. Explorer restarts, so the taskbar and desktop may flicker and open File Explorer windows close.", help::ID_ICONCACHE, expert);
+                    help::link(ui, help::ID_ICONCACHE);
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Fix:");
+                    let label = "Rebuild icon cache (missing Start tile/icons)";
+                    let mut sel = 0usize;
+                    egui::ComboBox::from_id_salt("quick-fix")
+                        .selected_text(label)
+                        .width(360.0)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut sel, 0, label);
+                        });
+                    if ui.add_enabled(!busy, theme::primary_button("Run…")).clicked() {
+                        self.confirm = Some(Pending::QuickFix);
+                    }
+                });
+                ui.add_space(4.0);
+                ui.add(egui::Label::new(RichText::new(crate::iconcache::WHEN_TO_USE).color(k.muted)).wrap());
+            });
+        }
+
+        fn quickfix_confirm_window(&mut self, ctx: &egui::Context) {
+            let k = theme::t();
+            let (dir, warn) = sys::icon_cache_dir();
+            let (mut go, mut close) = (false, false);
+            egui::Window::new("Rebuild icon cache")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .default_width(620.0)
+                .show(ctx, |ui| {
+                    ui.add(egui::Label::new(RichText::new("Rebuild the icon cache for the signed-in account?").strong()).wrap());
+                    ui.add_space(6.0);
+                    ui.add(egui::Label::new(RichText::new(format!("This deletes iconcache* files in:\n{}", dir.display())).color(k.muted)).wrap());
+                    ui.add_space(6.0);
+                    ui.add(egui::Label::new(RichText::new("Explorer will restart. The taskbar and desktop may flicker, and any open File Explorer windows will close.").strong().color(k.warn)).wrap());
+                    ui.add_space(6.0);
+                    ui.add(egui::Label::new(RichText::new(crate::iconcache::WHEN_TO_USE).color(k.muted)).wrap());
+                    if let Some(w) = warn {
+                        ui.add_space(6.0);
+                        ui.add(egui::Label::new(RichText::new(w).color(k.warn)).wrap());
+                    }
+                    ui.add_space(8.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.add(theme::primary_button("Rebuild and restart Explorer")).clicked() {
+                            go = true;
+                        }
+                        if ui.add(egui::Button::new("Cancel").min_size(egui::vec2(90.0, 30.0))).clicked() {
+                            close = true;
+                        }
+                    });
+                });
+            if go {
+                self.start(ctx, "IconCache", ops::rebuild_icon_cache);
+                close = true;
+            }
+            if close {
+                self.confirm = None;
+            }
+        }
 
         fn deskicons_card(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, expert: bool, busy: bool) {
             let k = theme::t();
@@ -1472,6 +1554,10 @@ At line:1 char:1",
                 Pending::Tc(a) => {
                     let a = *a;
                     self.tc_confirm(ctx, a);
+                    return;
+                }
+                Pending::QuickFix => {
+                    self.quickfix_confirm_window(ctx);
                     return;
                 }
             };
@@ -1883,6 +1969,7 @@ At line:1 char:1",
                         }
                     }
                     if self.tab == Tab::Tools {
+                        self.quickfix_card(ui, expert, busy);
                         self.deskicons_card(ui, ctx, expert, busy);
                         theme::card(ui, "OneDrive removal wizard", |ui| {
                             ui.horizontal_wrapped(|ui| {
