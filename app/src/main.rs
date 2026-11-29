@@ -135,7 +135,10 @@ mod gui {
         TabCleanup,
         TabTools,
         QuickFixConfirm,
+        DeskiconsCard,
+        DeskiconsRestore,
         Help,
+        HelpDeskicons,
         Tip,
         About,
         Preflight,
@@ -192,6 +195,7 @@ mod gui {
         shot_tip: bool,
         shot: Option<Shot>,
         shot_tc_scroll: bool,
+        shot_deskicons_scroll: bool,
         tc_opts: tempclean::CleanOpts,
         tc_scan: Arc<Mutex<Option<tempclean::Report>>>,
         tc_result: Arc<Mutex<Option<tempclean::Report>>>,
@@ -249,6 +253,17 @@ mod gui {
         }
     }
 
+    fn shot_deskicons_layouts() -> Vec<deskicons::Layout> {
+        // Intentionally different from the preview display (1920×1080, 1 monitor) so the Restore warning shows.
+        vec![deskicons::Layout {
+            name: "Saved layout 2026-11-01 10-00".into(),
+            saved_at: "2026-11-01 10:00:00".into(),
+            width: 1280,
+            height: 720,
+            monitors: 1,
+        }]
+    }
+
     impl App {
         pub fn new(cc: &eframe::CreationContext<'_>, admin: bool, shot_dir: Option<std::path::PathBuf>) -> Self {
             let (prefs, prefs_path) = Prefs::load_dir(&ops::root_dir());
@@ -291,6 +306,7 @@ mod gui {
                 shot_tip: false,
                 shot: shot_dir.map(|dir| Shot { dir, phase: ShotPhase::Main, frames: 0, waiting: false }),
                 shot_tc_scroll: false,
+                shot_deskicons_scroll: false,
                 tc_opts: Default::default(),
                 tc_scan: Arc::new(Mutex::new(None)),
                 tc_result: Arc::new(Mutex::new(None)),
@@ -867,11 +883,43 @@ mod gui {
                     self.summary = None;
                     self.confirm = Some(Pending::QuickFix);
                 }
+                ShotPhase::DeskiconsCard => {
+                    self.tab = Tab::Tools;
+                    self.help_open = false;
+                    self.about_open = false;
+                    self.confirm = None;
+                    self.summary = None;
+                    self.layout_name = "Saved layout 2026-11-29 14-00".into();
+                    self.layouts = shot_deskicons_layouts();
+                    self.layout_restore = None;
+                    self.shot_deskicons_scroll = true;
+                }
+                ShotPhase::DeskiconsRestore => {
+                    self.tab = Tab::Tools;
+                    self.help_open = false;
+                    self.about_open = false;
+                    self.confirm = None;
+                    self.summary = None;
+                    self.layout_name = "Saved layout 2026-11-29 14-00".into();
+                    self.layouts = shot_deskicons_layouts();
+                    self.layout_restore = Some("Saved layout 2026-11-01 10-00".into());
+                }
                 ShotPhase::Help => {
                     self.help_open = true;
                     self.about_open = false;
                     self.shot_tip = false;
+                    self.confirm = None;
+                    self.layout_restore = None;
                     self.help_topic = help::ID_START;
+                }
+                ShotPhase::HelpDeskicons => {
+                    self.tab = Tab::Tools;
+                    self.help_open = true;
+                    self.about_open = false;
+                    self.shot_tip = false;
+                    self.confirm = None;
+                    self.layout_restore = None;
+                    self.help_topic = help::ID_DESKICONS;
                 }
                 ShotPhase::Tip => {
                     self.help_open = false;
@@ -976,7 +1024,10 @@ At line:1 char:1",
                     ShotPhase::TabCleanup => "20-tab-cleanup.png",
                     ShotPhase::TabTools => "21-tab-tools.png",
                     ShotPhase::QuickFixConfirm => "22-quick-fix-icon-cache.png",
+                    ShotPhase::DeskiconsCard => "23-tab-tools-deskicons.png",
+                    ShotPhase::DeskiconsRestore => "24-deskicons-restore-confirm.png",
                     ShotPhase::Help => "02-help-window.png",
+                    ShotPhase::HelpDeskicons => "26-help-deskicons.png",
                     ShotPhase::Tip => "03-help-tip.png",
                     ShotPhase::About => "04-about-popup.png",
                     ShotPhase::Preflight => "05-preflight-apply.png",
@@ -1005,7 +1056,10 @@ At line:1 char:1",
                     ShotPhase::TabPrivacy => ShotPhase::TabCleanup,
                     ShotPhase::TabCleanup => ShotPhase::TabTools,
                     ShotPhase::TabTools => ShotPhase::QuickFixConfirm,
-                    ShotPhase::QuickFixConfirm => ShotPhase::Help,
+                    ShotPhase::QuickFixConfirm => ShotPhase::DeskiconsCard,
+                    ShotPhase::DeskiconsCard => ShotPhase::DeskiconsRestore,
+                    ShotPhase::DeskiconsRestore => ShotPhase::HelpDeskicons,
+                    ShotPhase::HelpDeskicons => ShotPhase::Help,
                     ShotPhase::Help => ShotPhase::Tip,
                     ShotPhase::Tip => ShotPhase::About,
                     ShotPhase::About => ShotPhase::Preflight,
@@ -1027,7 +1081,8 @@ At line:1 char:1",
             shot.frames = shot.frames.saturating_add(1);
             let need = match shot.phase {
                 ShotPhase::TempScan => 40,
-                ShotPhase::TabStart | ShotPhase::TabExplorer | ShotPhase::TabPrivacy | ShotPhase::TabCleanup | ShotPhase::TabTools | ShotPhase::QuickFixConfirm => 18,
+                ShotPhase::TabStart | ShotPhase::TabExplorer | ShotPhase::TabPrivacy | ShotPhase::TabCleanup | ShotPhase::TabTools | ShotPhase::QuickFixConfirm | ShotPhase::DeskiconsCard | ShotPhase::DeskiconsRestore => 18,
+                ShotPhase::HelpDeskicons => 28,
                 ShotPhase::Preflight | ShotPhase::ApplyAll | ShotPhase::Summary | ShotPhase::TempConfirm | ShotPhase::TempDone => 18,
                 _ => 10,
             };
@@ -1401,7 +1456,7 @@ At line:1 char:1",
             theme::card(ui, "Desktop icon layout", |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.add(egui::Label::new(RichText::new("Save a snapshot of icon positions on the desktop (read-only). Restore writes it back and can restart Explorer. Snapshots are stored in this account's local app data.").color(k.muted)).wrap());
-                    help::mark(ui, "Save is read-only. Restore asks for confirmation. You get a warning if the screen resolution or monitor count has changed.", help::ID_DESKICONS, expert);
+                    help::mark(ui, "Save is read-only. If you just moved icons, press F5 on the desktop first so the snapshot has the newest positions. Restore asks for confirmation. You get a warning if the screen resolution or monitor count has changed.", help::ID_DESKICONS, expert);
                     help::link(ui, help::ID_DESKICONS);
                 });
                 ui.horizontal_wrapped(|ui| {
@@ -1419,6 +1474,7 @@ At line:1 char:1",
                         }
                     }
                 });
+                ui.add(egui::Label::new(RichText::new("If you just moved icons, press F5 on the desktop (or right-click the desktop and choose Refresh) before you Save, so the snapshot has the newest positions.").small().color(k.muted)).wrap());
                 if self.layouts.is_empty() {
                     ui.label(RichText::new("No saved layouts yet.").color(k.muted));
                 } else {
@@ -1970,7 +2026,11 @@ At line:1 char:1",
                     }
                     if self.tab == Tab::Tools {
                         self.quickfix_card(ui, expert, busy);
-                        self.deskicons_card(ui, ctx, expert, busy);
+                        let r = ui.scope(|ui| self.deskicons_card(ui, ctx, expert, busy)).response;
+                        if self.shot_deskicons_scroll {
+                            r.scroll_to_me(Some(egui::Align::Min));
+                            self.shot_deskicons_scroll = false;
+                        }
                         theme::card(ui, "OneDrive removal wizard", |ui| {
                             ui.horizontal_wrapped(|ui| {
                                 ui.add(egui::Label::new(RichText::new("Step by step: make sure your files are on this PC, stop OneDrive syncing, then remove it. Your files are never deleted. Not part of Apply all.").color(k.muted)).wrap());

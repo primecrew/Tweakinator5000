@@ -2,6 +2,12 @@
 
 User-facing history for PrimeCrew Tweakinator 5000.
 
+## 1.6.2
+
+- Desktop icon layout: Help and the README now explain that Windows only writes icon positions to `HKCU\Software\Microsoft\Windows\Shell\Bags\1\Desktop` at certain moments (when Explorer refreshes or closes). If you just moved icons, press F5 on the desktop (or right-click the desktop and choose Refresh) before you click Save, so the snapshot has the newest positions.
+- A short reminder of that F5 / Refresh step sits next to the Save button on the Tools tab.
+- The in-app Help topic includes screenshots of the card (name field, Save, and the F5 hint) and of the Restore confirm window with the resolution warning. The same images are in the README.
+
 ## 1.6.1
 
 - New **Quick fixes** card on the Tools tab. The first (and currently only) entry is **Rebuild icon cache (missing Start tile/icons)**. Use it when a pinned Start tile disappears (blank or missing) after you click it, but the app still launches from search — usually a ghost pin plus an icon cache glitch. This is a one-shot repair, not a tweak: it is not part of Apply all, has no Verify or Revert, and is not included in the already-applied check.

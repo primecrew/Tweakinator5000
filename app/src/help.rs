@@ -291,7 +291,7 @@ pub fn show_window(ctx: &egui::Context, open: &mut bool, selected: &mut &'static
         .collapsible(false)
         .resizable(true)
         .default_width(920.0)
-        .default_height(620.0)
+        .default_height(760.0)
         .min_width(560.0)
         .min_height(360.0)
         .show(ctx, |ui| {
@@ -319,7 +319,7 @@ pub fn show_window(ctx: &egui::Context, open: &mut bool, selected: &mut &'static
                 ui.separator();
                 ui.add_space(6.0);
                 egui::ScrollArea::vertical().id_salt("help-body").auto_shrink([false, false]).show(ui, |ui| {
-                    ui.add(egui::Label::new(body(t.id)).wrap());
+                    show_article(ui, t.id);
                 });
             });
         });
@@ -622,15 +622,122 @@ How to undo it
 const DESKICONS: &str = "\
 On the Tools tab you can save and restore the positions of icons on the desktop.
 
-Save is read-only for your desktop: it copies HKCU\\Software\\Microsoft\\Windows\\Shell\\Bags\\1\\Desktop (including IconLayouts and related values) and records the current screen resolution and monitor count. Nothing on the desktop is moved. You give the snapshot a name; default names are dated (for example “Saved layout 2026-11-29 09-35”) and do not include account or computer names.
+Windows only writes desktop icon positions to HKCU\\Software\\Microsoft\\Windows\\Shell\\Bags\\1\\Desktop at certain moments (when Explorer refreshes or closes). If you just moved icons, press F5 on the desktop (or right-click the desktop and choose Refresh) before you click Save, so the snapshot has the newest positions. The Tools tab shows a short reminder next to the Save button.
+
+{IMG:deskicons-card}
+
+Save is read-only for your desktop: it copies that same Bags\\1\\Desktop key (including IconLayouts and related values) and records the current screen resolution and monitor count. Nothing on the desktop is moved. You type the snapshot name on the card itself (there is no separate Save dialog); default names are dated (for example “Saved layout 2026-11-29 09-35”) and do not include account or computer names.
+
+{IMG:deskicons-save}
 
 Snapshots are stored under this account’s local app data (not in a shared machine folder).
 
 Restore asks for confirmation, then writes the saved values back and offers an Explorer restart so the icons move. If the current screen resolution or monitor count differs from when the snapshot was saved, you get a warning first: the layout may not look right on a different display setup.
 
+{IMG:deskicons-restore}
+
 How to undo a restore
 • Restore an earlier snapshot, or rearrange the icons by hand. This tool does not use the tweak Revert button.
 ";
+
+/// In-app screenshots for the Desktop icon layout topic (PNG, decoded on first view).
+struct HelpPic {
+    id: &'static str,
+    caption: &'static str,
+    png: &'static [u8],
+}
+
+const DESKICONS_PICS: &[HelpPic] = &[
+    HelpPic {
+        id: "deskicons-card",
+        caption: "The Desktop icon layout card on the Tools tab, with the name field, the Save button, and the F5 reminder. Save happens on this card — there is no separate Save dialog.",
+        png: include_bytes!("../assets/help/deskicons-card.png"),
+    },
+    HelpPic {
+        id: "deskicons-save",
+        caption: "Name the snapshot, then click Save layout. Press F5 on the desktop first if you just moved icons.",
+        png: include_bytes!("../assets/help/deskicons-save.png"),
+    },
+    HelpPic {
+        id: "deskicons-restore",
+        caption: "Restore asks for confirmation. If the screen resolution or monitor count has changed, you get a warning first.",
+        png: include_bytes!("../assets/help/deskicons-restore.png"),
+    },
+];
+
+fn pics_for(id: &str) -> &'static [HelpPic] {
+    match id {
+        ID_DESKICONS => DESKICONS_PICS,
+        _ => &[],
+    }
+}
+
+fn show_article(ui: &mut egui::Ui, id: &str) {
+    let text = body(id);
+    let pics = pics_for(id);
+    if pics.is_empty() {
+        ui.add(egui::Label::new(text).wrap());
+        return;
+    }
+    let mut rest = text.as_str();
+    while let Some(i) = rest.find("{IMG:") {
+        let before = &rest[..i];
+        if !before.trim().is_empty() {
+            ui.add(egui::Label::new(before.trim_end()).wrap());
+        }
+        let after = &rest[i + 5..];
+        if let Some(end) = after.find('}') {
+            let key = &after[..end];
+            if let Some(pic) = pics.iter().find(|p| p.id == key) {
+                help_png(ui, pic);
+            }
+            rest = after[end + 1..].trim_start();
+            ui.add_space(8.0);
+        } else {
+            break;
+        }
+    }
+    if !rest.trim().is_empty() {
+        ui.add(egui::Label::new(rest).wrap());
+    }
+}
+
+fn help_png(ui: &mut egui::Ui, pic: &HelpPic) {
+    let k = theme::t();
+    ui.add_space(12.0);
+    ui.add(egui::Label::new(RichText::new(pic.caption).small().color(k.muted)).wrap());
+    ui.add_space(4.0);
+    match load_help_png(ui.ctx(), pic.id, pic.png) {
+        Ok(tex) => {
+            let size = tex.size_vec2();
+            let max_w = (ui.available_width() - 8.0).clamp(160.0, 560.0);
+            let scale = (max_w / size.x).min(1.0);
+            ui.add(egui::Image::new(&tex).fit_to_exact_size(egui::vec2(size.x * scale, size.y * scale)));
+        }
+        Err(e) => {
+            ui.label(RichText::new(format!("(Help image could not be shown: {e})")).small().color(k.muted));
+        }
+    }
+}
+
+fn load_help_png(ctx: &egui::Context, id: &'static str, png: &'static [u8]) -> Result<egui::TextureHandle, String> {
+    thread_local! {
+        static CACHE: std::cell::RefCell<std::collections::HashMap<&'static str, egui::TextureHandle>> =
+            std::cell::RefCell::new(std::collections::HashMap::new());
+    }
+    CACHE.with(|c| {
+        if let Some(t) = c.borrow().get(id) {
+            return Ok(t.clone());
+        }
+        let img = image::load_from_memory(png).map_err(|e| format!("couldn't decode PNG ({e})"))?.into_rgba8();
+        let size = [img.width() as usize, img.height() as usize];
+        let color = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+        let tex = ctx.load_texture(format!("help-{id}"), color, egui::TextureOptions::LINEAR);
+        c.borrow_mut().insert(id, tex.clone());
+        Ok(tex)
+    })
+}
+
 
 const ICONCACHE: &str = "\
 On the Tools tab, Quick fixes are one-shot repairs. They are not tweaks: they are not part of Apply all, and there is no Verify or Revert for them. The already-applied check does not cover them.

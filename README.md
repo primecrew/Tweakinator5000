@@ -6,12 +6,12 @@ PrimeCrew Tweakinator 5000 is a small Windows 10 and Windows 11 utility from **P
 
 ## Download
 
-Get the latest files from the **[Releases page](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/latest)** (no GitHub account needed). The current release is **v1.6.1**.
+Get the latest files from the **[Releases page](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/latest)** (no GitHub account needed). The current release is **v1.6.2**.
 
-- **Installer version (recommended)** — [PrimeCrewTweakinator5000-v1.6.1-setup.exe](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/download/v1.6.1/PrimeCrewTweakinator5000-v1.6.1-setup.exe)  
+- **Installer version (recommended)** — [PrimeCrewTweakinator5000-v1.6.2-setup.exe](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/download/v1.6.2/PrimeCrewTweakinator5000-v1.6.2-setup.exe)  
   A normal setup. It adds a Start menu entry under PrimeCrew Software and appears in Add/Remove Programs.
 
-- **Portable version (no install) — [PrimeCrewTweakinator5000-v1.6.1-win64.zip](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/download/v1.6.1/PrimeCrewTweakinator5000-v1.6.1-win64.zip)**  
+- **Portable version (no install) — [PrimeCrewTweakinator5000-v1.6.2-win64.zip](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/download/v1.6.2/PrimeCrewTweakinator5000-v1.6.2-win64.zip)**  
   Unzip anywhere, run `PrimeCrewTweakinator5000.exe`. Nothing gets installed, and you can run it from a USB stick.
 
 Each release also includes a `SHA256SUMS.txt` of the setup and the zip, which the in-app updater checks before installing an update.
@@ -156,6 +156,22 @@ If the tile is still missing afterwards: search the app, right-click, **Unpin fr
 
 The same repair is in the PowerShell kit as `scripts\Repair-IconCache.ps1` and `scripts\Repair-IconCache.bat`. Verification after running either script: `Get-ChildItem $env:LOCALAPPDATA\Microsoft\Windows\Explorer\iconcache*` should show new files with fresh timestamps (the cache was recreated), `Get-Process explorer` should show Explorer running, and the tile should appear again in Start. If it does not, use the ghost-pin workaround above.
 
+### Desktop icon layout
+
+On the **Tools** tab you can save and restore the positions of icons on the desktop. Save is read-only: it copies `HKCU\Software\Microsoft\Windows\Shell\Bags\1\Desktop` and records the current screen resolution and monitor count. You type the snapshot name on the card (there is no separate Save dialog). Default names are dated and do not include account or computer names. Snapshots are stored under this account’s local app data.
+
+**Before you Save:** Windows only writes icon positions to that registry key at certain moments (when Explorer refreshes or closes). If you just moved icons, press **F5** on the desktop (or right-click the desktop and choose **Refresh**) so the snapshot has the newest positions. The card shows a short reminder next to the Save button.
+
+![Desktop icon layout card on the Tools tab, with the F5 reminder next to Save](docs/screenshots/23-tab-tools-deskicons.png)
+
+Restore asks for confirmation, writes the saved values back, and restarts Explorer so the icons move. If the current screen resolution or monitor count differs from when the snapshot was saved, you get a warning first.
+
+![Restore confirmation with a warning that the screen resolution has changed](docs/screenshots/24-deskicons-restore-confirm.png)
+
+The same disclaimer, and these screenshots, are in **Help ▸ Save and restore the desktop icon layout**.
+
+![Help topic for desktop icon layouts, including the F5 disclaimer and screenshots](docs/screenshots/26-help-deskicons.png)
+
 ### Menu bar, Help, and About
 
 A classic menu bar sits across the top:
@@ -165,7 +181,7 @@ A classic menu bar sits across the top:
 - **Options** — Expert mode (off by default, saved in `ui.json`). Apply-time checkboxes (restore point, policy only, keep Microsoft 365, cleanup override) stay in the Apply options card.
 - **Help** — Help contents (F1), and **About PrimeCrew Tweakinator 5000…**
 
-The Help window is resizable, with a topic list on the left and readable text on the right. It covers getting started, the pre-flight check, Clean temp files, Quick fixes (rebuild the icon cache), every tweak (what it changes, why you might want it, risks, and how to undo it — registry lists are generated from the same catalog the app uses), Temporary allow, the OneDrive wizard step by step, themes, the PowerShell fallback, how to read the log, logs and saved state, uninstalling, and known limits. A small “Help” link on each tweak and in the wizard opens the matching topic.
+The Help window is resizable, with a topic list on the left and readable text on the right. It covers getting started, the pre-flight check, Clean temp files, Quick fixes (rebuild the icon cache), desktop icon layouts (with screenshots in that topic), every tweak (what it changes, why you might want it, risks, and how to undo it — registry lists are generated from the same catalog the app uses), Temporary allow, the OneDrive wizard step by step, themes, the PowerShell fallback, how to read the log, logs and saved state, uninstalling, and known limits. A small “Help” link on each tweak and in the wizard opens the matching topic.
 
 Circled question marks (a “?” inside a circle, not a “(?)” label) sit next to settings, actions and wizard steps. Hover for a short explanation; click to open that Help topic. They are shown in Beginner mode and, more quietly, in Expert mode.
 
@@ -296,8 +312,8 @@ Output: `app/target/x86_64-pc-windows-gnullvm/release/PrimeCrewTweakinator5000.e
 Release artifacts:
 
 ```
-PrimeCrewTweakinator5000-v1.6.1-setup.exe
-PrimeCrewTweakinator5000-v1.6.1-win64.zip
+PrimeCrewTweakinator5000-v1.6.2-setup.exe
+PrimeCrewTweakinator5000-v1.6.2-win64.zip
 SHA256SUMS.txt
   PrimeCrewTweakinator5000/PrimeCrewTweakinator5000.exe
   PrimeCrewTweakinator5000/README.md
