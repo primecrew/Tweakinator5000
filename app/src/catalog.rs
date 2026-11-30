@@ -613,7 +613,10 @@ pub const SERVICES: &[(&str, u32, Option<u32>)] = &[
 pub const DEAD_WSUS: &str = "http://127.0.0.1:8530";
 /// Service keys whose ACL we take over (owner -> Administrators, + deny SYSTEM "Set Value") so Windows can't flip Start back.
 /// Original owner + SDDL are recorded in state.json and restored by Revert.
-pub const LOCK_SERVICES: &[&str] = &["WaaSMedicSvc"];
+pub const LOCK_SERVICES: &[&str] = &["WaaSMedicSvc", "wuauserv"];
+/// Used by Revert when the recorded "original" ACL is already our lock (should not happen with record-once; defensive).
+/// Owner SYSTEM, Administrators and SYSTEM full control, Users read — a normal service-key DACL.
+pub const STOCK_SERVICE_KEY_SDDL: &str = "O:SYG:SYD:P(A;;KA;;;SY)(A;;KA;;;BA)(A;;KR;;;BU)";
 pub const LOCK_DENY_ACE: &str = "(D;;0x2;;;SY)";
 pub const ADMIN_FULL_ACE: &str = "(A;;KA;;;BA)";
 /// Outbound block rules, one per service; Revert / Temporarily allow delete every rule with this name prefix.
@@ -641,6 +644,163 @@ pub const DEPROV_ROOT: &str = r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\
 pub const GODMODE_NAME: &str = "God Mode.{ED7BA470-8E54-465E-825C-99712043E01C}";
 
 pub const SECURITY_NOTE: &str = "Windows 10 is past end of support (Oct 14, 2025); blocking Windows Update also blocks security and consumer-ESU patches (ESU runs to Oct 12, 2027), Microsoft Store app installs/updates, and Defender definitions via Windows Update, leaving this PC exposed to unpatched vulnerabilities.";
+
+/// True when the SDDL owner is BUILTIN\Administrators (`BA` or the well-known SID).
+pub fn sddl_owner_is_admins(sd: &str) -> bool {
+    let rest = sd.trim().strip_prefix("O:").unwrap_or("").trim();
+    let end = ["G:", "D:"]
+        .iter()
+        .filter_map(|t| rest.find(t))
+        .min()
+        .unwrap_or(rest.len());
+    let owner = rest[..end].trim();
+    owner.eq_ignore_ascii_case("BA") || owner.eq_ignore_ascii_case("S-1-5-32-544")
+}
+
+/// SDDL access-mask text -> bits. Windows often emits KEY_SET_VALUE (0x2) as the alias `DC`.
+fn sddl_rights_mask(rights: &str) -> Option<u32> {
+    let r = rights.trim();
+    if r.is_empty() {
+        return Some(0);
+    }
+    if let Some(hex) = r.strip_prefix("0x").or_else(|| r.strip_prefix("0X")) {
+        return u32::from_str_radix(hex, 16).ok();
+    }
+    if r.chars().all(|c| c.is_ascii_digit()) {
+        return r.parse().ok();
+    }
+    // Two-letter aliases from sddl.h (same bit values for files and registry keys).
+    const MAP: &[(&str, u32)] = &[
+        ("CC", 0x0000_0001),
+        ("DC", 0x0000_0002), // DELETE_CHILD / KEY_SET_VALUE
+        ("LC", 0x0000_0004),
+        ("SW", 0x0000_0008),
+        ("RP", 0x0000_0010),
+        ("WP", 0x0000_0020),
+        ("DT", 0x0000_0040),
+        ("LO", 0x0000_0080),
+        ("CR", 0x0000_0100),
+        ("SD", 0x0001_0000),
+        ("RC", 0x0002_0000),
+        ("WD", 0x0004_0000),
+        ("WO", 0x0008_0000),
+        ("GA", 0x1000_0000),
+        ("GX", 0x2000_0000),
+        ("GW", 0x4000_0000),
+        ("GR", 0x8000_0000),
+        ("KA", 0x000F_003F), // KEY_ALL_ACCESS includes SET_VALUE
+        ("KR", 0x0002_0019),
+        ("KW", 0x0002_0006), // KEY_WRITE includes SET_VALUE
+        ("KX", 0x0002_0019),
+    ];
+    let up = r.to_ascii_uppercase();
+    let b = up.as_bytes();
+    let mut i = 0;
+    let mut mask = 0u32;
+    while i < b.len() {
+        if i + 2 > b.len() {
+            return None;
+        }
+        let tok = &up[i..i + 2];
+        let Some((_, bit)) = MAP.iter().find(|(k, _)| *k == tok) else {
+            return None;
+        };
+        mask |= *bit;
+        i += 2;
+    }
+    Some(mask)
+}
+
+fn rights_include_set_value(rights: &str) -> bool {
+    sddl_rights_mask(rights).map(|v| v & 0x2 != 0).unwrap_or(false)
+}
+
+/// How many deny-SET_VALUE ACEs for SYSTEM are in this SDDL (used to dedupe a double apply).
+pub fn sddl_system_setvalue_deny_count(sd: &str) -> usize {
+    let mut n = 0;
+    for ace in sd.split('(').skip(1) {
+        let ace = ace.split(')').next().unwrap_or(ace);
+        let mut parts = ace.splitn(6, ';');
+        let typ = parts.next().unwrap_or("");
+        let _flags = parts.next();
+        let rights = parts.next().unwrap_or("");
+        let _og = parts.next();
+        let _ig = parts.next();
+        let sid = parts.next().unwrap_or("").trim();
+        if typ.eq_ignore_ascii_case("D")
+            && (sid.eq_ignore_ascii_case("SY") || sid.eq_ignore_ascii_case("S-1-5-18"))
+            && rights_include_set_value(rights)
+        {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// True when the DACL contains a deny ACE that withholds KEY_SET_VALUE (0x2) from SYSTEM.
+pub fn sddl_has_system_setvalue_deny(sd: &str) -> bool {
+    for ace in sd.split('(').skip(1) {
+        let ace = ace.split(')').next().unwrap_or(ace);
+        let mut parts = ace.splitn(6, ';');
+        let typ = parts.next().unwrap_or("");
+        let _flags = parts.next();
+        let rights = parts.next().unwrap_or("");
+        let _og = parts.next();
+        let _ig = parts.next();
+        let sid = parts.next().unwrap_or("").trim();
+        if !typ.eq_ignore_ascii_case("D") {
+            continue;
+        }
+        if !sid.eq_ignore_ascii_case("SY") && !sid.eq_ignore_ascii_case("S-1-5-18") {
+            continue;
+        }
+        if rights_include_set_value(rights) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The WaaSMedic service-key lock is in place: Administrators own the key and SYSTEM may not Set Value.
+/// Accepts the exact ACE we write and common canonical forms Windows may return on read-back.
+pub fn lock_sddl_ok(sd: &str) -> bool {
+    sddl_owner_is_admins(sd) && sddl_has_system_setvalue_deny(sd)
+}
+
+pub fn firewall_enabled_is_on(s: &str) -> bool {
+    matches!(
+        s.trim().to_ascii_lowercase().as_str(),
+        "true" | "enabled" | "yes" | "1" | "-1"
+    )
+}
+
+pub fn firewall_direction_is_out(s: &str) -> bool {
+    matches!(s.trim().to_ascii_lowercase().as_str(), "outbound" | "out" | "2")
+}
+
+pub fn firewall_action_is_block(s: &str) -> bool {
+    // COM NET_FW_ACTION_BLOCK = 0; netsh / NetSecurity use "Block".
+    matches!(s.trim().to_ascii_lowercase().as_str(), "block" | "0")
+}
+
+/// Inventory line from Apply/Verify: `Name|DisplayName|Enabled|Direction|Action|Store`.
+/// A rule counts as in place when Name or DisplayName matches `want` and it is an enabled outbound block.
+pub fn firewall_rule_line_ok(line: &str, want: &str) -> bool {
+    let mut p = line.split('|');
+    let name = p.next().unwrap_or("").trim();
+    let display = p.next().unwrap_or("").trim();
+    let enabled = p.next().unwrap_or("").trim();
+    let direction = p.next().unwrap_or("").trim();
+    let action = p.next().unwrap_or("").trim();
+    if name.is_empty() && display.is_empty() {
+        return false;
+    }
+    let id_ok = name.eq_ignore_ascii_case(want) || display.eq_ignore_ascii_case(want);
+    id_ok
+        && firewall_enabled_is_on(enabled)
+        && firewall_direction_is_out(direction)
+        && firewall_action_is_block(action)
+}
 
 #[cfg(test)]
 mod state_tests {
@@ -708,6 +868,57 @@ mod state_tests {
         assert!(Cat::Recall.has_state());
     }
 }
+#[cfg(test)]
+mod lock_fw_check_tests {
+    use super::*;
+
+    #[test]
+    fn lock_sddl_accepts_written_and_canonical_forms() {
+        assert!(lock_sddl_ok(
+            "O:BAG:SYD:P(D;;0x2;;;SY)(A;;KA;;;BA)(A;;CCLCSWRPWPDTLOCRRC;;;SY)"
+        ));
+        assert!(lock_sddl_ok(
+            "O:S-1-5-32-544G:SYD:(D;;0x00000002;;;SY)(A;;KA;;;BA)"
+        ));
+        assert!(lock_sddl_ok(
+            "O:BA G:SY D:(D;NP;0x2;;;S-1-5-18)(A;;KA;;;BA)"
+        ));
+        assert!(lock_sddl_ok("O:BAG:SYD:(D;;0x6;;;SY)(A;;KA;;;BA)")); // 0x6 includes SET_VALUE
+        // Windows ConvertSecurityDescriptorToString… emits KEY_SET_VALUE as the alias DC, not 0x2.
+        assert!(lock_sddl_ok("O:BAG:SYD:(D;;DC;;;SY)(A;;KA;;;BA)"));
+        assert!(lock_sddl_ok("O:BAG:SYD:(D;;DC;;;SY)(A;;KA;;;BA)(D;;DC;;;SY)"));
+        assert_eq!(sddl_system_setvalue_deny_count("O:BAG:SYD:(D;;DC;;;SY)(A;;KA;;;BA)(D;;DC;;;SY)"), 2);
+        assert!(!lock_sddl_ok(""));
+        assert!(!lock_sddl_ok("O:SYG:SYD:(A;;KA;;;SY)(A;;KA;;;BA)"));
+        assert!(!lock_sddl_ok("O:BAG:SYD:(A;;KA;;;BA)"));
+        assert!(!lock_sddl_ok("O:SYG:SYD:(D;;0x2;;;SY)"));
+    }
+
+    #[test]
+    fn firewall_line_accepts_enabled_aliases_and_display_name() {
+        let want = "Win10Tweaks-NoWU-wuauserv";
+        assert!(firewall_rule_line_ok("Win10Tweaks-NoWU-wuauserv|Win10Tweaks-NoWU-wuauserv|True|Outbound|Block|PersistentStore", want));
+        assert!(firewall_rule_line_ok("Win10Tweaks-NoWU-wuauserv|Win10Tweaks-NoWU-wuauserv|Enabled|Outbound|Block|ActiveStore", want));
+        assert!(firewall_rule_line_ok("Win10Tweaks-NoWU-wuauserv|Win10Tweaks-NoWU-wuauserv|Yes|Out|Block|netsh", want));
+        assert!(firewall_rule_line_ok("Win10Tweaks-NoWU-wuauserv|Win10Tweaks-NoWU-wuauserv|True|2|0|COM", want));
+        assert!(firewall_rule_line_ok(
+            "{guid-here}|Win10Tweaks-NoWU-wuauserv|True|Outbound|Block|PersistentStore",
+            want
+        ));
+        assert!(firewall_rule_line_ok(
+            "Win10Tweaks-NoWU-wuauserv|other|1|outbound|block|PersistentStore",
+            want
+        ));
+        assert!(!firewall_rule_line_ok("Win10Tweaks-NoWU-wuauserv|Win10Tweaks-NoWU-wuauserv|False|Outbound|Block|PersistentStore", want));
+        assert!(!firewall_rule_line_ok("Win10Tweaks-NoWU-wuauserv|Win10Tweaks-NoWU-wuauserv|True|Inbound|Block|PersistentStore", want));
+        assert!(!firewall_rule_line_ok(
+            "Win10Tweaks-NoWU-UsoSvc|Win10Tweaks-NoWU-UsoSvc|True|Outbound|Block|PersistentStore",
+            want
+        ));
+        assert!(!firewall_rule_line_ok("", want));
+    }
+}
+
 
 /// CLSID for the All Tasks / "God Mode" shell folder. Matching is case-insensitive.
 pub const GODMODE_CLSID: &str = "{ED7BA470-8E54-465E-825C-99712043E01C}";

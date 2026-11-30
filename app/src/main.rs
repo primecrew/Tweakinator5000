@@ -1,4 +1,4 @@
-//! PrimeCrew Tweakinator 5000 (Windows 10 tweaks) - portable, admin-only GUI. Optional HTTPS check of GitHub Releases for app updates (off switch in Tweakinator.ini).
+//! Tweakinator 5000 (Windows 10 tweaks) - portable, admin-only GUI. Optional HTTPS check of GitHub Releases for app updates (off switch in Tweakinator.ini).
 //! The UI also builds on Linux (with stubs) so screenshots can be taken under Xvfb.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -103,9 +103,9 @@ mod gui {
     use tempui::TcAct;
     use crate::tempclean;
 
-    pub const APP_NAME: &str = "PrimeCrew Tweakinator 5000";
+    pub const APP_NAME: &str = "Tweakinator 5000";
     pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
-    pub const APP_TITLE: &str = concat!("PrimeCrew Tweakinator 5000 v", env!("CARGO_PKG_VERSION"));
+    pub const APP_TITLE: &str = concat!("Tweakinator 5000 v", env!("CARGO_PKG_VERSION"));
     /// 128x128 RGBA (generated from assets/icon_src.png); embedded, never fetched at runtime.
     pub const ICON_RGBA: &[u8] = include_bytes!("../assets/icon_128.rgba");
 
@@ -493,12 +493,24 @@ mod gui {
                     theme::pill(ui, "Already applied", k.pill_ok, &format!("{} Unticked for you. Tick it to apply it again anyway, or to revert it.", st.summary));
                 }
                 CatState::Partial => {
-                    theme::pill(ui, "Partly applied", k.pill_warn, &format!("{} Not in place: {}. Left ticked so Apply can finish the job.", st.summary, missing(8)));
+                    ui.vertical(|ui| {
+                        theme::pill(ui, "Partly applied", k.pill_warn, &format!("{} Not in place: {}. Left ticked so Apply can finish the job.", st.summary, missing(8)));
+                        ui.add(egui::Label::new(RichText::new(format!("Not in place: {}.", missing(8))).small().color(k.warn)).wrap());
+                        if !st.unknowns.is_empty() {
+                            let why = st.unknowns.iter().take(4).cloned().collect::<Vec<_>>().join("; ");
+                            ui.add(egui::Label::new(RichText::new(format!("Could not be read: {}.", why)).small().color(k.muted)).wrap());
+                        }
+                    });
                 }
                 CatState::Unknown => {
                     let why = st.unknowns.iter().take(6).cloned().collect::<Vec<_>>().join("; ");
                     let more = if self.admin { "" } else { " Run the app as Administrator for a full check." };
-                    ui.label(RichText::new("Status unknown").small().color(k.muted)).on_hover_text(format!("{} Could not be read: {}.{more}", st.summary, why));
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new("Status unknown").small().color(k.muted)).on_hover_text(format!("{} Could not be read: {}.{more}", st.summary, why));
+                        if !why.is_empty() {
+                            ui.add(egui::Label::new(RichText::new(format!("Could not be read: {}.", why)).small().color(k.muted)).wrap());
+                        }
+                    });
                 }
                 CatState::NotApplied => {}
             }
@@ -796,7 +808,7 @@ mod gui {
                                 ui.close_menu();
                                 self.start_update_check(ctx, true);
                             }
-                            if ui.button("About PrimeCrew Tweakinator 5000…").clicked() {
+                            if ui.button("About Tweakinator 5000…").clicked() {
                                 self.about_open = true;
                                 ui.close_menu();
                             }
@@ -1232,7 +1244,7 @@ At line:1 char:1",
                 row(ui, k.info, "No third-party antivirus detected", "Microsoft Defender is fine. A third-party product can sometimes block or quarantine this app.", help::ID_PREFLIGHT);
             } else {
                 let names = pf.third_party_av.join(", ");
-                row(ui, k.warn, &format!("Third-party antivirus detected: {names}"), "It may block or quarantine this app or the changes it writes. Consider adding PrimeCrewTweakinator5000.exe to that product's allow list (exclusions / whitelist) before you Apply. The app never changes your antivirus settings.", help::ID_PREFLIGHT);
+                row(ui, k.warn, &format!("Third-party antivirus detected: {names}"), "It may block or quarantine this app or the changes it writes. Consider adding Tweakinator5000.exe to that product's allow list (exclusions / whitelist) before you Apply. The app never changes your antivirus settings.", help::ID_PREFLIGHT);
             }
 
             if let Some((me, who)) = &pf.mismatch {

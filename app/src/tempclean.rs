@@ -706,7 +706,7 @@ fn save_record(at: &str, items: &[Rec]) -> std::io::Result<()> {
     let total: u64 = items.iter().map(|r| r.bytes).sum();
     let v = json!({
         "scheduled_at": at,
-        "note": "Temp files that PrimeCrew Tweakinator 5000 asked Windows to delete at the next restart (MoveFileEx delay-until-reboot).",
+        "note": "Temp files that Tweakinator 5000 asked Windows to delete at the next restart (MoveFileEx delay-until-reboot).",
         "bytes": total,
         "items": items.iter().map(|r| json!({"path": r.path, "bytes": r.bytes, "dir": r.dir})).collect::<Vec<_>>(),
     });
@@ -1050,11 +1050,11 @@ mod tests {
         let now = SystemTime::now();
         assert!(walk_root(root.parent().unwrap(), 24, now, &[], false).is_err());
         // The app folder above or equal to the root does not block cleaning; the exe itself in the root is kept.
-        fs::write(root.join("PrimeCrewTweakinator5000.exe"), b"exe").unwrap();
+        fs::write(root.join("Tweakinator5000.exe"), b"exe").unwrap();
         let later = now + Duration::from_secs(48 * 3600);
-        let s = walk_root(&root, 24, later, &[root.join("PrimeCrewTweakinator5000.exe"), root.clone()], true).unwrap();
+        let s = walk_root(&root, 24, later, &[root.join("Tweakinator5000.exe"), root.clone()], true).unwrap();
         assert_eq!(s.excluded, 1);
-        assert!(root.join("PrimeCrewTweakinator5000.exe").exists());
+        assert!(root.join("Tweakinator5000.exe").exists());
         fs::write(root.join("x.tmp"), b"x").unwrap();
         let s = walk_root(&root, 24, later, &[root.parent().unwrap().to_path_buf()], true).unwrap();
         assert_eq!(s.deleted_files, 2);

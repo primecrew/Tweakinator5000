@@ -562,18 +562,38 @@ mod sec {
     }
 
     fn open(sub: &str, access: u32) -> Result<HKEY, String> {
+        open_opts(sub, access, 0)
+    }
+
+    fn open_opts(sub: &str, access: u32, options: u32) -> Result<HKEY, String> {
         let s = w(sub);
         let mut h: HKEY = std::ptr::null_mut();
-        let r = unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, s.as_ptr(), 0, access, &mut h) };
+        let r = unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, s.as_ptr(), options, access, &mut h) };
         if r != ERROR_SUCCESS {
             return Err(format!("open HKLM\\{sub}: {}", std::io::Error::from_raw_os_error(r as i32)));
         }
         Ok(h)
     }
 
+    /// REG_OPTION_BACKUP_RESTORE: open for backup/restore, ignoring the DACL, when the matching privilege is enabled.
+    const REG_OPTION_BACKUP_RESTORE: u32 = 0x0004;
+
+    /// Try a normal open first; if the DACL denies the right, enable backup/restore/take-ownership and retry.
+    fn open_with_backup(sub: &str, access: u32) -> Result<HKEY, String> {
+        match open(sub, access) {
+            Ok(h) => Ok(h),
+            Err(first) => {
+                let _ = enable_privilege("SeBackupPrivilege");
+                let _ = enable_privilege("SeRestorePrivilege");
+                let _ = enable_privilege("SeTakeOwnershipPrivilege");
+                open_opts(sub, access, REG_OPTION_BACKUP_RESTORE).map_err(|e| format!("{first}; retry with backup/restore: {e}"))
+            }
+        }
+    }
+
     /// Owner + group + DACL of HKLM\<sub> as SDDL.
     pub fn get_sddl(sub: &str) -> Result<String, String> {
-        let h = open(sub, READ_CONTROL)?;
+        let h = open_with_backup(sub, READ_CONTROL)?;
         unsafe {
             let mut len = 0u32;
             RegGetKeySecurity(h, OGD, std::ptr::null_mut(), &mut len);
@@ -606,7 +626,7 @@ mod sec {
         if info & (DACL | GROUP_SECURITY_INFORMATION) != 0 {
             access |= WRITE_DAC;
         }
-        let h = open(sub, access)?;
+        let h = open_with_backup(sub, access)?;
         unsafe {
             let s = w(sddl);
             let mut psd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
@@ -637,7 +657,10 @@ pub fn key_sddl(path: &str) -> Result<String, String> {
 /// Ensure SeTakeOwnershipPrivilege + SeRestorePrivilege are enabled (needed to take and to give back ownership).
 pub fn enable_owner_privileges() -> Result<(), String> {
     sec::enable_privilege("SeTakeOwnershipPrivilege")?;
-    sec::enable_privilege("SeRestorePrivilege")
+    sec::enable_privilege("SeRestorePrivilege")?;
+    // Best-effort: lets us read a DACL that denies Administrators READ_CONTROL (WaaSMedicSvc often does).
+    let _ = sec::enable_privilege("SeBackupPrivilege");
+    Ok(())
 }
 
 /// Take ownership of an HKLM key for BUILTIN\Administrators, then write `dacl_sddl` ("D:...") as its DACL.
@@ -653,6 +676,80 @@ pub fn restore_key(path: &str, sddl: &str) -> Result<(), String> {
     enable_owner_privileges()?;
     sec::set_sddl(&hklm_sub(path), sddl, sec::OGD)
 }
+
+/// Parse SDDL with the Win32 APIs: Administrators own the key, and a deny ACE withholds KEY_SET_VALUE (0x2) from SYSTEM.
+/// Preferred over string matching because Windows may emit the alias `DC` or expand SIDs.
+pub fn lock_sddl_ok_win(sddl: &str) -> Result<bool, String> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW, SDDL_REVISION_1,
+    };
+    use windows_sys::Win32::Security::{
+        EqualSid, GetAce, GetSecurityDescriptorDacl, GetSecurityDescriptorOwner, ACE_HEADER, ACL, PSECURITY_DESCRIPTOR, PSID,
+    };
+
+    const ACCESS_DENIED_ACE_TYPE: u8 = 0x01;
+    const KEY_SET_VALUE: u32 = 0x0002;
+
+    fn wsid(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+    let wide: Vec<u16> = sddl.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let mut psd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(wide.as_ptr(), SDDL_REVISION_1, &mut psd, std::ptr::null_mut()) == 0 {
+            return Err(format!("SDDL parse: {}", std::io::Error::last_os_error()));
+        }
+        let mut owner: PSID = std::ptr::null_mut();
+        let mut defaulted = 0i32;
+        if GetSecurityDescriptorOwner(psd, &mut owner, &mut defaulted) == 0 {
+            LocalFree(psd as _);
+            return Err(format!("GetSecurityDescriptorOwner: {}", std::io::Error::last_os_error()));
+        }
+        let mut ba: PSID = std::ptr::null_mut();
+        let ba_s = wsid("S-1-5-32-544");
+        let _ = ConvertStringSidToSidW(ba_s.as_ptr(), &mut ba);
+        let owner_ok = !owner.is_null() && !ba.is_null() && EqualSid(owner, ba) != 0;
+        if !ba.is_null() {
+            LocalFree(ba as _);
+        }
+
+        let mut present = 0i32;
+        let mut dacl_def = 0i32;
+        let mut dacl: *mut ACL = std::ptr::null_mut();
+        if GetSecurityDescriptorDacl(psd, &mut present, &mut dacl, &mut dacl_def) == 0 || present == 0 || dacl.is_null() {
+            LocalFree(psd as _);
+            return Ok(false);
+        }
+        let mut sys_sid: PSID = std::ptr::null_mut();
+        let sys_s = wsid("S-1-5-18");
+        let _ = ConvertStringSidToSidW(sys_s.as_ptr(), &mut sys_sid);
+        let ace_count = (*dacl).AceCount;
+        let mut has_deny = false;
+        for i in 0..ace_count {
+            let mut ace: *mut core::ffi::c_void = std::ptr::null_mut();
+            if GetAce(dacl, i as u32, &mut ace) == 0 || ace.is_null() {
+                continue;
+            }
+            let hdr = ace as *const ACE_HEADER;
+            if (*hdr).AceType != ACCESS_DENIED_ACE_TYPE {
+                continue;
+            }
+            let mask = ace.cast::<u8>().add(4).cast::<u32>().read_unaligned();
+            let sid = ace.cast::<u8>().add(8) as PSID;
+            if (mask & KEY_SET_VALUE) != 0 && !sys_sid.is_null() && EqualSid(sid, sys_sid) != 0 {
+                has_deny = true;
+                break;
+            }
+        }
+        if !sys_sid.is_null() {
+            LocalFree(sys_sid as _);
+        }
+        LocalFree(psd as _);
+        Ok(owner_ok && has_deny)
+    }
+}
+
 
 pub fn display_version() -> String {
     let p = r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion";

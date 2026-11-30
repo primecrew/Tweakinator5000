@@ -6,9 +6,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-APP_NAME="PrimeCrew Tweakinator 5000"
-APP_ID="PrimeCrewTweakinator5000"
-FILE_STEM="PrimeCrewTweakinator5000"
+APP_NAME="Tweakinator 5000"
+APP_ID="Tweakinator5000"
+FILE_STEM="Tweakinator5000"
+LEGACY_STEM="PrimeCrewTweakinator5000"
+LEGACY_APP_NAME="PrimeCrew Tweakinator 5000"
 PUBLISHER="PrimeCrew Software"
 OUT_DIR="${OUT_DIR:-dist}"
 TARGET=x86_64-pc-windows-gnullvm
@@ -65,6 +67,9 @@ makensis -V2 -INPUTCHARSET UTF8 \
   -DAPP_NAME="$APP_NAME" \
   -DAPP_ID="$APP_ID" \
   -DAPP_EXE="$EXE" \
+  -DLEGACY_APP_ID="$LEGACY_STEM" \
+  -DLEGACY_APP_EXE="${LEGACY_STEM}.exe" \
+  -DLEGACY_APP_NAME="$LEGACY_APP_NAME" \
   -DAPP_VERSION="$VERSION" \
   -DVERSION4="$VERSION4" \
   -DVERSION_MAJOR="$VERSION_MAJOR" \
@@ -76,5 +81,14 @@ makensis -V2 -INPUTCHARSET UTF8 \
   -DOUTFILE="$PWD/$SETUP" \
   installer/installer.nsi
 
-( cd "$OUT_DIR" && sha256sum "$EXE" "$ZIP_NAME" "$SETUP_NAME" | tee "$FILE_STEM-v$VERSION-SHA256SUMS.txt" )
+# Identical copies under the pre-1.6.4 asset names, so v1.6.3 clients can still find *-setup.exe / *-win64.zip
+# when they look for the PrimeCrewTweakinator5000- prefix.
+LEGACY_ZIP_NAME="$LEGACY_STEM-v$VERSION-win64.zip"
+LEGACY_SETUP_NAME="$LEGACY_STEM-v$VERSION-setup.exe"
+cp -f "$ZIP" "$OUT_DIR/$LEGACY_ZIP_NAME"
+cp -f "$SETUP" "$OUT_DIR/$LEGACY_SETUP_NAME"
+
+# SHA256SUMS.txt is the name the in-app updater looks for. Include current and legacy names (same hashes).
+( cd "$OUT_DIR" && sha256sum "$ZIP_NAME" "$SETUP_NAME" "$LEGACY_ZIP_NAME" "$LEGACY_SETUP_NAME" | tee SHA256SUMS.txt )
+cp -f "$OUT_DIR/SHA256SUMS.txt" "$OUT_DIR/$FILE_STEM-v$VERSION-SHA256SUMS.txt"
 ls -la "$OUT_DIR"

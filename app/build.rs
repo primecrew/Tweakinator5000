@@ -21,9 +21,9 @@ fn main() {
     }
     res.set_manifest_file("app.manifest");
     res.set_icon("assets/app.ico");
-    res.set("ProductName", "PrimeCrew Tweakinator 5000");
-    res.set("FileDescription", "PrimeCrew Tweakinator 5000");
-    res.set("OriginalFilename", "PrimeCrewTweakinator5000.exe");
+    res.set("ProductName", "Tweakinator 5000");
+    res.set("FileDescription", "Tweakinator 5000");
+    res.set("OriginalFilename", "Tweakinator5000.exe");
     let ver = std::env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.0.0".into());
     let ver4 = format!("{ver}.0");
     res.set("FileVersion", &ver4);

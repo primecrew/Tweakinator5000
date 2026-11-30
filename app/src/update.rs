@@ -7,13 +7,17 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-pub const RELEASES_API: &str = "https://api.github.com/repos/primecrew/PrimeCrewTweakinator5000/releases/latest";
-pub const RELEASES_PAGE: &str = "https://github.com/primecrew/PrimeCrewTweakinator5000/releases/latest";
+pub const RELEASES_API: &str = "https://api.github.com/repos/primecrew/Tweakinator5000/releases/latest";
+pub const RELEASES_PAGE: &str = "https://github.com/primecrew/Tweakinator5000/releases/latest";
 pub const USER_AGENT: &str = concat!(
-    "PrimeCrewTweakinator5000/",
+    "Tweakinator5000/",
     env!("CARGO_PKG_VERSION"),
-    " (+https://github.com/primecrew/PrimeCrewTweakinator5000)"
+    " (+https://github.com/primecrew/Tweakinator5000)"
 );
+pub const APP_STEM: &str = "Tweakinator5000";
+pub const LEGACY_STEM: &str = "PrimeCrewTweakinator5000";
+pub const APP_EXE: &str = "Tweakinator5000.exe";
+pub const LEGACY_EXE: &str = "PrimeCrewTweakinator5000.exe";
 pub const SHA256SUMS_NAME: &str = "SHA256SUMS.txt";
 pub const API_TIMEOUT_SECS: u64 = 15;
 pub const DOWNLOAD_TIMEOUT_SECS: u64 = 120;
@@ -39,10 +43,21 @@ impl Release {
         self.assets.iter().find(|a| a.name == name)
     }
     pub fn setup_name(&self) -> String {
-        format!("PrimeCrewTweakinator5000-{}-setup.exe", Self::file_tag(&self.tag))
+        self.pick_asset("-setup.exe").unwrap_or_else(|| format!("{APP_STEM}-{}-setup.exe", Self::file_tag(&self.tag)))
     }
     pub fn zip_name(&self) -> String {
-        format!("PrimeCrewTweakinator5000-{}-win64.zip", Self::file_tag(&self.tag))
+        self.pick_asset("-win64.zip").unwrap_or_else(|| format!("{APP_STEM}-{}-win64.zip", Self::file_tag(&self.tag)))
+    }
+    /// Prefer the current stem, then the pre-1.6.4 PrimeCrew prefix, so this build can install either asset name.
+    fn pick_asset(&self, suffix: &str) -> Option<String> {
+        let tag = Self::file_tag(&self.tag);
+        for stem in [APP_STEM, LEGACY_STEM] {
+            let n = format!("{stem}-{tag}{suffix}");
+            if self.asset(&n).is_some() {
+                return Some(n);
+            }
+        }
+        None
     }
     fn file_tag(tag: &str) -> String {
         let t = tag.trim();
@@ -248,16 +263,29 @@ pub fn fetch_latest() -> Result<Release, String> {
     parse_latest_json(&text)
 }
 
+#[cfg(windows)]
+fn uninstall_install_location() -> Option<String> {
+    const KEYS: &[&str] = &[
+        r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Tweakinator5000",
+        r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PrimeCrewTweakinator5000",
+    ];
+    for key in KEYS {
+        if let Some(loc) = crate::sys::reg_get(key, "InstallLocation").as_text() {
+            let loc = loc.trim().trim_matches('"').trim_end_matches('\\').to_string();
+            if !loc.is_empty() {
+                return Some(loc);
+            }
+        }
+    }
+    None
+}
+
 /// The uninstall key's InstallLocation matches the folder this exe is running from.
 #[cfg(windows)]
 pub fn is_installed_copy() -> bool {
     let Ok(exe) = std::env::current_exe() else { return false };
     let Some(dir) = exe.parent() else { return false };
-    let loc = crate::sys::reg_get(
-        r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PrimeCrewTweakinator5000",
-        "InstallLocation",
-    )
-    .as_text();
+    let loc = uninstall_install_location();
     let Some(loc) = loc else { return false };
     let loc = loc.trim().trim_matches('"').trim_end_matches('\\');
     if loc.is_empty() {
@@ -329,13 +357,17 @@ pub fn apply_portable_zip(zip_path: &Path) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(&extract);
     std::fs::create_dir_all(&extract).map_err(|e| format!("couldn't create a temporary folder ({e})"))?;
     extract_zip(zip_path, &extract)?;
-    let new_exe = find_extracted_exe(&extract).ok_or("the zip did not contain PrimeCrewTweakinator5000.exe")?;
-    let old = dir.join("PrimeCrewTweakinator5000.exe.old");
+    let new_exe = find_extracted_exe(&extract).ok_or("the zip did not contain Tweakinator5000.exe")?;
+    let dest = dir.join(APP_EXE);
+    let old = {
+        let name = exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| APP_EXE.to_string());
+        dir.join(format!("{name}.old"))
+    };
     let _ = std::fs::remove_file(&old);
     std::fs::rename(&exe, &old).map_err(|e| {
         format!("couldn't move the running program aside ({e}). Close any other copies and try again.")
     })?;
-    if let Err(e) = std::fs::copy(&new_exe, &exe) {
+    if let Err(e) = std::fs::copy(&new_exe, &dest) {
         let _ = std::fs::rename(&old, &exe);
         return Err(format!("couldn't copy the new program into place ({e})"));
     }
@@ -346,7 +378,7 @@ pub fn apply_portable_zip(zip_path: &Path) -> Result<(), String> {
         }
     }
     let _ = std::fs::remove_dir_all(&extract);
-    std::process::Command::new(&exe)
+    std::process::Command::new(&dest)
         .spawn()
         .map_err(|e| format!("the new version was installed but could not be started ({e}). Start it from its folder."))?;
     Ok(())
@@ -373,7 +405,7 @@ fn extract_zip(zip_path: &Path, dest: &Path) -> Result<(), String> {
 }
 
 fn find_extracted_exe(root: &Path) -> Option<PathBuf> {
-    find_extracted_named(root, "PrimeCrewTweakinator5000.exe")
+    find_extracted_named(root, APP_EXE).or_else(|| find_extracted_named(root, LEGACY_EXE))
 }
 
 fn find_extracted_named(root: &Path, want: &str) -> Option<PathBuf> {
@@ -399,13 +431,15 @@ fn find_extracted_named(root: &Path, want: &str) -> Option<PathBuf> {
     walk(root, &want_low, 0)
 }
 
-/// Call at startup: if a previous portable update left PrimeCrewTweakinator5000.exe.old, delete it.
+/// Call at startup: if a previous portable update left a *.exe.old, delete it.
 pub fn delete_stale_old_exe() {
     let Ok(exe) = std::env::current_exe() else { return };
     let Some(dir) = exe.parent() else { return };
-    let old = dir.join("PrimeCrewTweakinator5000.exe.old");
-    if old.is_file() {
-        let _ = std::fs::remove_file(&old);
+    for name in [format!("{APP_EXE}.old"), format!("{LEGACY_EXE}.old")] {
+        let old = dir.join(name);
+        if old.is_file() {
+            let _ = std::fs::remove_file(&old);
+        }
     }
 }
 
@@ -481,6 +515,29 @@ mod tests {
         assert!(verify_sha256(&p, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad").is_ok());
         assert!(verify_sha256(&p, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855").is_err());
         let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn setup_and_zip_names_prefer_current_stem_then_legacy() {
+        let rel = Release {
+            tag: "v1.6.4".into(),
+            name: "1.6.4".into(),
+            body: String::new(),
+            assets: vec![
+                Asset { name: "PrimeCrewTweakinator5000-v1.6.4-setup.exe".into(), url: "https://example.com/old-setup".into() },
+                Asset { name: "Tweakinator5000-v1.6.4-setup.exe".into(), url: "https://example.com/new-setup".into() },
+                Asset { name: "PrimeCrewTweakinator5000-v1.6.4-win64.zip".into(), url: "https://example.com/old-zip".into() },
+            ],
+        };
+        assert_eq!(rel.setup_name(), "Tweakinator5000-v1.6.4-setup.exe");
+        assert_eq!(rel.zip_name(), "PrimeCrewTweakinator5000-v1.6.4-win64.zip");
+        let legacy_only = Release {
+            tag: "v1.6.4".into(),
+            name: "1.6.4".into(),
+            body: String::new(),
+            assets: vec![Asset { name: "PrimeCrewTweakinator5000-v1.6.4-setup.exe".into(), url: "https://example.com/old-setup".into() }],
+        };
+        assert_eq!(legacy_only.setup_name(), "PrimeCrewTweakinator5000-v1.6.4-setup.exe");
     }
 
     #[test]

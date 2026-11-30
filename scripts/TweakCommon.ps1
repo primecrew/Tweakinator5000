@@ -15,8 +15,9 @@ $script:StateFile  = Join-Path $script:TweakRoot 'state.json'
 $script:LogDir     = Join-Path $script:TweakRoot 'Logs'
 $script:TempAllowFile = Join-Path $script:TweakRoot 'tempallow.json'
 $script:DeadWsus      = 'http://127.0.0.1:8530'          # local, non-routable "intranet update server"
-$script:LockServices  = @('WaaSMedicSvc')                 # service KEYS we take over (never binaries)
-$script:LockDenyAce   = '(D;;0x2;;;SY)'                   # deny SYSTEM "Set Value" on that key only
+$script:LockServices  = @('WaaSMedicSvc', 'wuauserv')     # service KEYS we take over (never binaries)
+$script:LockDenyAce   = '(D;;0x2;;;SY)'                   # deny SYSTEM Set Value; Windows may render this as (D;;DC;;;SY)
+$script:StockServiceSddl = 'O:SYG:SYD:P(A;;KA;;;SY)(A;;KA;;;BA)(A;;KR;;;BU)'
 $script:AdminFullAce  = '(A;;KA;;;BA)'
 $script:FwPrefix      = 'Win10Tweaks-NoWU-'
 $script:FwServices    = @('wuauserv', 'UsoSvc', 'WaaSMedicSvc', 'uhssvc')
@@ -541,29 +542,117 @@ function Set-TweakKeySddl {
     } finally { $k.Close() }
 }
 
+function Test-TweakLockSddl {
+    <# True when Administrators own the key and SYSTEM is denied KEY_SET_VALUE (0x2).
+       Uses the .NET RawSecurityDescriptor (ACE mask), so the Windows alias DC counts. #>
+    param([Parameter(Mandatory)][string]$Sddl)
+    try {
+        $sd = New-Object System.Security.AccessControl.RawSecurityDescriptor $Sddl
+        $ba = New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-32-544'
+        if (-not $sd.Owner -or -not $sd.Owner.Equals($ba)) { return $false }
+        $sy = New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-18'
+        if (-not $sd.DiscretionaryAcl) { return $false }
+        foreach ($ace in $sd.DiscretionaryAcl) {
+            if ($ace.AceType -eq [System.Security.AccessControl.AceType]::AccessDenied -and $ace.SecurityIdentifier.Equals($sy) -and (($ace.AccessMask -band 0x2) -ne 0)) {
+                return $true
+            }
+        }
+        return $false
+    } catch { return $false }
+}
+
+function Get-TweakLockDenyCount {
+    param([Parameter(Mandatory)][string]$Sddl)
+    $n = 0
+    try {
+        $sd = New-Object System.Security.AccessControl.RawSecurityDescriptor $Sddl
+        $sy = New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-18'
+        foreach ($ace in $sd.DiscretionaryAcl) {
+            if ($ace.AceType -eq [System.Security.AccessControl.AceType]::AccessDenied -and $ace.SecurityIdentifier.Equals($sy) -and (($ace.AccessMask -band 0x2) -ne 0)) { $n++ }
+        }
+    } catch {}
+    return $n
+}
+
+function Get-TweakFwRule {
+    <# Look up one NoWU rule via INetFwPolicy2, then netsh. Throws on access-denied of both. Returns $null if absent. #>
+    param([Parameter(Mandatory)][string]$Name)
+    $comErr = $null
+    try {
+        $fw = New-Object -ComObject HNetCfg.FwPolicy2
+        $r = $fw.Rules.Item($Name)
+        if ($r) {
+            return [pscustomobject]@{ Name = [string]$r.Name; DisplayName = [string]$r.DisplayName; Enabled = [bool]$r.Enabled; Direction = [int]$r.Direction; Action = [int]$r.Action; Source = 'COM' }
+        }
+    } catch { $comErr = $_.Exception.Message }
+    $netsh = & netsh advfirewall firewall show rule "name=$Name" verbose 2>&1 | Out-String
+    $denied = $netsh -match 'access is denied'
+    if ($LASTEXITCODE -ne 0 -and $denied) {
+        if ($comErr) { throw "Access is denied (COM: $comErr)" } else { throw 'Access is denied' }
+    }
+    if ($netsh -match [regex]::Escape($Name)) {
+        $en = 'Yes'; $dir = 'Out'; $act = 'Block'
+        if ($netsh -match '(?im)^\s*Enabled:\s+(\S+)') { $en = $Matches[1] }
+        if ($netsh -match '(?im)^\s*Direction:\s+(\S+)') { $dir = $Matches[1] }
+        if ($netsh -match '(?im)^\s*Action:\s+(\S+)') { $act = $Matches[1] }
+        $on = $en -match '^(Yes|True|Enabled|1)$'
+        $out = $dir -match '^(Out|Outbound|2)$'
+        $blk = $act -match '^(Block|0)$'
+        return [pscustomobject]@{ Name = $Name; DisplayName = $Name; Enabled = $on; Direction = $(if($out){2}else{1}); Action = $(if($blk){0}else{1}); Source = 'netsh' }
+    }
+    if ($comErr -and ($comErr -match 'access is denied') -and $denied) { throw "Access is denied (COM: $comErr)" }
+    return $null
+}
+
+function Test-TweakFwRuleOk {
+    param($Rule)
+    if (-not $Rule) { return $false }
+    return [bool]$Rule.Enabled -and ([int]$Rule.Direction -eq 2 -or "$($Rule.Direction)" -match 'Out') -and ([int]$Rule.Action -eq 0 -or "$($Rule.Action)" -match 'Block')
+}
+
 function Lock-TweakServiceKey {
     <# Owner -> Administrators + Administrators FullControl on HKLM\SYSTEM\CurrentControlSet\Services\<Name> (the KEY, never the binary).
        -DenySystem also denies SYSTEM "Set Value" on that key so WaaSMedic/servicing can't write Start back (SYSTEM can still read it).
-       Original owner + SDDL go to state.json (ACL|<path>); Revert puts them back. Returns $true when the key is ours. #>
+       Original owner + SDDL go to state.json (ACL|<path>) the first time only, and never if the current SDDL is already the lock. Returns $true when the key is ours. #>
     param([Parameter(Mandatory)][string]$Name, [switch]$DenySystem)
     $sub = "SYSTEM\CurrentControlSet\Services\$Name"; $path = "HKLM:\$sub"
     try { $cur = Get-TweakKeySddl -SubKey $sub } catch { Write-TweakLog "$path ACL : cannot read ($($_.Exception.Message))" 'ERROR'; return $false }
+    $already = $DenySystem -and (Test-TweakLockSddl -Sddl $cur)
+    if ($already -and (Get-TweakLockDenyCount -Sddl $cur) -le 1) {
+        Write-TweakLog "$path ACL already taken (owner Administrators, SYSTEM Set Value denied)" 'SKIP'; return $true
+    }
+    if ((-not $DenySystem) -and $cur.StartsWith('O:BA')) {
+        Write-TweakLog "$path ACL already taken (owner Administrators)" 'SKIP'; return $true
+    }
+    $id = "ACL|$path"
+    $state = Get-TweakState
+    $had = $state.ContainsKey($id)
+    if (-not $already) { Save-TweakOriginal -Id $id -Data @{ Category = 'Updates'; Kind = 'KeyAcl'; Path = $path; Sddl = $cur } }
+    $recorded = (-not $had) -and ((Get-TweakState).ContainsKey($id))
     $i = $cur.IndexOf('D:'); $d = if ($i -ge 0) { $cur.Substring($i + 2) } else { '' }
     $si = $d.IndexOf('S:'); if ($si -ge 0) { $d = $d.Substring(0, $si) }
     $j = $d.IndexOf('('); if ($j -lt 0) { $j = $d.Length }
     $flags = $d.Substring(0, $j); $aces = $d.Substring($j)
-    if ($cur.StartsWith('O:BA') -and $aces.Contains($script:AdminFullAce) -and ($aces.Contains($script:LockDenyAce) -or -not $DenySystem)) {
-        Write-TweakLog "$path ACL already taken" 'SKIP'; return $true
+    # Drop existing SYSTEM Set-Value denies and Administrators Full so we write one of each.
+    $rest = ''
+    foreach ($m in [regex]::Matches($aces, '\([^)]*\)')) {
+        $body = $m.Value.Trim('()')
+        $syn = "O:BAG:SYD:$($m.Value)"
+        $parts = $body.Split(';')
+        $sid = if ($parts.Length -ge 6) { $parts[5] } else { '' }
+        if ($parts[0] -eq 'D' -and (Test-TweakLockSddl -Sddl $syn) -and ($sid -eq 'SY' -or $sid -eq 'S-1-5-18')) { continue }
+        if ($parts[0] -eq 'A' -and ($sid -eq 'BA' -or $sid -eq 'S-1-5-32-544') -and $body -match 'KA') { continue }
+        $rest += $m.Value
     }
-    Save-TweakOriginal -Id "ACL|$path" -Data @{ Category = 'Updates'; Kind = 'KeyAcl'; Path = $path; Sddl = $cur }
-    $rest = $aces.Replace($script:AdminFullAce, '').Replace($script:LockDenyAce, '')
     $deny = ''; if ($DenySystem) { $deny = $script:LockDenyAce }
     $dacl = "D:$flags$deny$($script:AdminFullAce)$rest"
     try {
-        Enable-TweakPrivilege -Name 'SeTakeOwnershipPrivilege', 'SeRestorePrivilege'
+        Enable-TweakPrivilege -Name 'SeTakeOwnershipPrivilege', 'SeRestorePrivilege', 'SeBackupPrivilege'
         Set-TweakKeySddl -SubKey $sub -Sddl 'O:BA' -Sections Owner
         Set-TweakKeySddl -SubKey $sub -Sddl $dacl -Sections Access
-        Write-TweakLog "$path ACL : $(($cur -split 'G:')[0]) -> O:BA; DACL + $($script:AdminFullAce)$(if ($DenySystem) { " + $($script:LockDenyAce) [SYSTEM may read, not write]" }) (original recorded)" 'SET'
+        $rec = if ($recorded) { 'original SDDL recorded for Revert' } elseif ($had) { 'original already on file; not overwritten' } else { 'already a lock ACL; not recorded as the original' }
+        if ($already) { Write-TweakLog "$path ACL : duplicate SYSTEM deny ACE removed; DACL left canonical ($rec)" 'SET' }
+        else { Write-TweakLog "$path ACL : $(($cur -split 'G:')[0]) -> O:BA; DACL + $($script:AdminFullAce)$(if ($DenySystem) { " + $($script:LockDenyAce) [SYSTEM may read, not write]" }) ($rec)" 'SET' }
         return $true
     } catch { Write-TweakLog "$path ACL : take ownership failed ($($_.Exception.Message))" 'ERROR'; return $false }
 }
@@ -571,37 +660,21 @@ function Lock-TweakServiceKey {
 function Restore-TweakKeyAcls {
     $state = Get-TweakState
     foreach ($id in @($state.Keys | Where-Object { $_ -like 'ACL|*' })) {
-        $e = $state[$id]; $sub = ($e.Path -replace '^HKLM:\\', '')
+        $e = $state[$id]; $sub = ($e.Path -replace '^HKLM:\\', ''); $sd = [string]$e.Sddl
+        $target = $sd
+        $note = 'original owner + permissions restored'
+        if (Test-TweakLockSddl -Sddl $sd) {
+            Write-TweakLog "$($e.Path) : recorded original is already the lock ACL; restoring a standard SYSTEM-owned service-key DACL instead" 'WARN'
+            $target = $script:StockServiceSddl
+            $note = 'stock service ACL; recorded original was already the lock'
+        }
         try {
-            Enable-TweakPrivilege -Name 'SeTakeOwnershipPrivilege', 'SeRestorePrivilege'
-            Set-TweakKeySddl -SubKey $sub -Sddl $e.Sddl -Sections 'Owner,Group,Access'
-            Write-TweakLog "$($e.Path) ACL : -> $($e.Sddl) [original owner + permissions restored]" 'SET'
+            Enable-TweakPrivilege -Name 'SeTakeOwnershipPrivilege', 'SeRestorePrivilege', 'SeBackupPrivilege'
+            Set-TweakKeySddl -SubKey $sub -Sddl $target -Sections 'Owner,Group,Access'
+            Write-TweakLog "$($e.Path) ACL : -> $target [$note]" 'SET'
             Remove-TweakStateEntry -Id $id
         } catch { Write-TweakLog "$($e.Path) ACL : restore failed ($($_.Exception.Message)); original kept in state.json" 'ERROR' }
     }
-}
-
-function Invoke-TweakAsSystem {
-    <# Runs one command as SYSTEM through a throw-away scheduled task (deleted right after). Returns LastTaskResult. #>
-    param([Parameter(Mandatory)][string]$Execute, [string]$Argument = '')
-    $n = 'Win10Tweaks-SysHelper'; $tp = '\Win10Tweaks\'
-    $a = New-ScheduledTaskAction -Execute $Execute -Argument $Argument
-    $p = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-    Register-ScheduledTask -TaskName $n -TaskPath $tp -Action $a -Principal $p -Force | Out-Null
-    try {
-        Start-ScheduledTask -TaskName $n -TaskPath $tp
-        $i = 0
-        do { Start-Sleep -Milliseconds 400; $i++; $t = Get-ScheduledTask -TaskName $n -TaskPath $tp; $inf = Get-ScheduledTaskInfo -TaskName $n -TaskPath $tp }
-        while (($t.State -eq 'Running' -or $inf.LastTaskResult -eq 267011) -and $i -lt 75)
-        return $inf.LastTaskResult
-    } finally { Unregister-ScheduledTask -TaskName $n -TaskPath $tp -Confirm:$false -ErrorAction SilentlyContinue }
-}
-
-function Enable-TweakTaskAny {
-    param([Parameter(Mandatory)][string]$TaskPath, [Parameter(Mandatory)][string]$TaskName)
-    try { Enable-ScheduledTask -TaskPath $TaskPath -TaskName $TaskName -ErrorAction Stop | Out-Null; return $true } catch { }
-    Invoke-TweakAsSystem -Execute 'schtasks.exe' -Argument ('/Change /TN "{0}{1}" /ENABLE' -f $TaskPath, $TaskName) | Out-Null
-    return ("$((Get-ScheduledTask -TaskPath $TaskPath -TaskName $TaskName -ErrorAction SilentlyContinue).State)" -ne 'Disabled')
 }
 
 function Set-TweakFirewallBlock {
@@ -610,31 +683,51 @@ function Set-TweakFirewallBlock {
     foreach ($s in $script:FwServices) {
         $n = "$($script:FwPrefix)$s"
         if (-not (Get-Service -Name $s -ErrorAction SilentlyContinue)) { Write-TweakLog "Firewall ${n}: service $s not present" 'SKIP'; continue }
-        $r = Get-NetFirewallRule -Name $n -ErrorAction SilentlyContinue
-        if ($r -and "$($r.Enabled)" -eq 'True') { Write-TweakLog "Firewall rule $n already present" 'SKIP'; continue }
+        $qFailed = $false
+        try { $r = Get-TweakFwRule -Name $n } catch { $qFailed = $true; $r = $null; Write-TweakLog "Firewall rule $n : could not query ($($_.Exception.Message)); will try to add" 'WARN' }
+        if ((-not $qFailed) -and (Test-TweakFwRuleOk $r)) { Write-TweakLog "Firewall rule $n already present" 'SKIP'; continue }
         if (-not $PSCmdlet.ShouldProcess($n, "Block outbound for service $s")) { Write-TweakLog "Firewall rule $n : <absent> -> Block outbound ($s)" 'WHATIF'; continue }
+        $err = $null
         try {
-            if ($r) { Enable-NetFirewallRule -Name $n -ErrorAction Stop; Write-TweakLog "Firewall rule $n : disabled -> enabled" 'SET' }
-            else {
-                New-NetFirewallRule -Name $n -DisplayName $n -Group 'Win10Tweaks' -Description "Win10Tweaks: block outbound traffic of update service $s" -Direction Outbound -Action Block -Profile Any -Service $s -ErrorAction Stop | Out-Null
-                Save-TweakOriginal -Id "FW|$n" -Data @{ Category = 'Updates'; Kind = 'Firewall'; Name = $n }
-                Write-TweakLog "Firewall rule $n : <absent> -> Block outbound for service $s" 'SET'
+            $fw = New-Object -ComObject HNetCfg.FwPolicy2
+            $rule = New-Object -ComObject HNetCfg.FwRule
+            $rule.Name = $n; $rule.DisplayName = $n; $rule.Grouping = 'Win10Tweaks'
+            $rule.Direction = 2; $rule.Action = 0; $rule.Enabled = $true; $rule.Profiles = 2147483647; $rule.ServiceName = $s
+            $fw.Rules.Add($rule) | Out-Null
+        } catch {
+            $err = $_.Exception.Message
+            $ns = & netsh advfirewall firewall add rule "name=$n" dir=out action=block profile=any "service=$s" enable=yes 2>&1 | Out-String
+            if ($LASTEXITCODE -ne 0) {
+                try {
+                    New-NetFirewallRule -Name $n -DisplayName $n -Group 'Win10Tweaks' -Direction Outbound -Action Block -Profile Any -Service $s -PolicyStore PersistentStore -ErrorAction Stop | Out-Null
+                } catch {
+                    Write-TweakLog "Firewall rule $n : $err; netsh: $ns; New-NetFirewallRule: $($_.Exception.Message)" 'ERROR'
+                    continue
+                }
             }
-        } catch { Write-TweakLog "Firewall rule $n : $($_.Exception.Message)" 'ERROR' }
+        }
+        Save-TweakOriginal -Id "FW|$n" -Data @{ Category = 'Updates'; Kind = 'Firewall'; Name = $n }
+        Write-TweakLog "Firewall rule $n : <absent> -> Block outbound for service $s" 'SET'
     }
 }
 
 function Remove-TweakFirewallRules {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param()
-    $rules = @(Get-NetFirewallRule -PolicyStore PersistentStore -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "$($script:FwPrefix)*" })
-    if ($rules.Count -eq 0) { Write-TweakLog "No $($script:FwPrefix)* firewall rules present" 'SKIP' }
-    foreach ($r in $rules) {
-        if ($PSCmdlet.ShouldProcess($r.Name, 'Delete firewall rule')) {
-            try { Remove-NetFirewallRule -Name $r.Name -ErrorAction Stop; Write-TweakLog "Firewall rule $($r.Name) : present -> deleted" 'SET'; Remove-TweakStateEntry -Id "FW|$($r.Name)" }
-            catch { Write-TweakLog "Firewall rule $($r.Name) : $($_.Exception.Message)" 'ERROR' }
-        } else { Write-TweakLog "Firewall rule $($r.Name) : present -> deleted" 'WHATIF' }
+    $any = $false
+    foreach ($s in $script:FwServices) {
+        $n = "$($script:FwPrefix)$s"
+        if (-not $PSCmdlet.ShouldProcess($n, 'Delete firewall rule')) { Write-TweakLog "Firewall rule $n : present -> deleted" 'WHATIF'; continue }
+        $ok = $false
+        try { $fw = New-Object -ComObject HNetCfg.FwPolicy2; $fw.Rules.Remove($n) | Out-Null; $ok = $true } catch {}
+        if (-not $ok) {
+            $ns = & netsh advfirewall firewall delete rule "name=$n" 2>&1 | Out-String
+            if ($LASTEXITCODE -eq 0) { $ok = $true }
+            elseif ($ns -match 'access is denied') { Write-TweakLog "Firewall rule $n : $ns" 'ERROR'; continue }
+        }
+        if ($ok) { $any = $true; Write-TweakLog "Firewall rule $n : present -> deleted" 'SET'; Remove-TweakStateEntry -Id "FW|$n" }
     }
+    if (-not $any) { Write-TweakLog "No $($script:FwPrefix)* firewall rules present" 'SKIP' }
 }
 
 function Set-TweakUpdatesMode {

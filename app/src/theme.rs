@@ -345,7 +345,7 @@ impl Prefs {
 
     fn to_ini(&self) -> String {
         format!(
-            "; PrimeCrew Tweakinator 5000 settings. This file is the app's settings; they are not stored in the registry.\n[ui]\ntheme={}\nscale={}\nmono_scale={}\nexpert_mode={}\nauto_check_updates={}\nskip_version={}\nlast_update_check={}\n",
+            "; Tweakinator 5000 settings. This file is the app's settings; they are not stored in the registry.\n[ui]\ntheme={}\nscale={}\nmono_scale={}\nexpert_mode={}\nauto_check_updates={}\nskip_version={}\nlast_update_check={}\n",
             self.look.key(),
             self.scale,
             self.mono,

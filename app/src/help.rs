@@ -347,7 +347,7 @@ pub fn show_about(ctx: &egui::Context, icon: &egui::TextureHandle, open: &mut bo
     let k = theme::t();
     let mut close = false;
     let mut stay = true;
-    egui::Window::new("About PrimeCrew Tweakinator 5000")
+    egui::Window::new("About Tweakinator 5000")
         .open(&mut stay)
         .collapsible(false)
         .resizable(false)
@@ -357,7 +357,7 @@ pub fn show_about(ctx: &egui::Context, icon: &egui::TextureHandle, open: &mut bo
             ui.vertical_centered(|ui| {
                 ui.add(egui::Image::new(icon).fit_to_exact_size(egui::vec2(72.0, 72.0)));
                 ui.add_space(8.0);
-                ui.label(RichText::new("PrimeCrew Tweakinator 5000").heading().strong());
+                ui.label(RichText::new("Tweakinator 5000").heading().strong());
                 ui.label(RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION"))).color(k.muted));
                 ui.label(RichText::new("by PrimeCrew Software").color(k.muted));
                 ui.add_space(8.0);
@@ -820,7 +820,7 @@ This app can check whether a newer version is on GitHub and offer to install it.
 
 Automatically check for updates
 • On by default. The setting is stored in Tweakinator.ini in the same folder as the app's logs and recorded originals (C:\\ProgramData\\Win10Tweaks), not in the registry. A previous ui.json is migrated once and kept as a fallback.
-• When the box is ticked, the app asks https://api.github.com/repos/primecrew/PrimeCrewTweakinator5000/releases/latest at most once a day, in the background, over HTTPS, with a short timeout and a User-Agent that names this app. Drafts and pre-releases are skipped. If the check fails, nothing is shown.
+• When the box is ticked, the app asks https://api.github.com/repos/primecrew/Tweakinator5000/releases/latest at most once a day, in the background, over HTTPS, with a short timeout and a User-Agent that names this app. Drafts and pre-releases are skipped. If the check fails, nothing is shown.
 • Help > Check for updates… runs the same check now and shows an error if it cannot reach GitHub, or tells you that you already have the latest version.
 
 When a newer version is found
@@ -836,7 +836,7 @@ You can turn the automatic check off at any time under Options. This app sends n
 ";
 
 const START: &str = "\
-PrimeCrew Tweakinator 5000 is a small, offline toolkit for Windows 10 and Windows 11. It is meant to be shared with trusted friends, so it is deliberately cautious.
+Tweakinator 5000 is a small, offline toolkit for Windows 10 and Windows 11. It is meant to be shared with trusted friends, so it is deliberately cautious.
 
 Tweaks are grouped into topic tabs (Updates, Start & Taskbar, Explorer & Desktop, Privacy & Clutter, Cleanup, and Tools). Cards that do not apply to the Windows version that is running are hidden. Windows 11-only cards show a small tag. Apply all still covers every visible, default-on tweak across all tabs, and skips hidden cards and tweaks that are already applied.
 
@@ -878,7 +878,7 @@ Apply, Verify and Revert are the three main actions. They only touch the tweaks 
 
 Already applied check (read-only)
 • When the app opens, after every Apply or Revert, and whenever you click Re-check, the app runs the same read-only checks as Verify for each tweak, in the background. The window stays usable and each tweak shows “Checking…” until it is done. Nothing is ever written during this check.
-• A tweak that is fully in place is unticked and tagged “Already applied”. A tweak that is only partly in place stays ticked and is tagged “Partly applied”, so Apply can finish the job. Hover a tag to see what is in place and what is missing.
+• A tweak that is fully in place is unticked and tagged “Already applied”. A tweak that is only partly in place stays ticked and is tagged “Partly applied”, so Apply can finish the job. The tag lists what is not in place (hover for the same detail).
 • You are still in charge. Tick an “Already applied” tweak again to apply it again, or to revert it (Revert selected only acts on ticked tweaks; Revert all still covers everything). A box you tick or untick yourself is left alone by the check until the next Apply or Revert, or until you click Re-check.
 • Apply all skips tweaks that are already applied and says how many in the confirmation window. Apply selected does what is ticked.
 • SoftwareDistribution cleanup and Clean temp files are actions, not settings, so they get no tag and behave as before. Windows 11-only values are not checked on Windows 10, so they never make a tweak “Partly applied”.
@@ -895,7 +895,7 @@ Apply
 
 Verify
 • Read-only. It changes nothing.
-• Reports PASS, FAIL or WARN for every setting, including the hard update-kill checks (services, no-connect policies, the WaaSMedicSvc key lock, and firewall rules).
+• Reports PASS, FAIL or WARN for every setting, including the hard update-kill checks (services, no-connect policies, the WaaSMedicSvc and wuauserv key locks, and firewall rules). An unread firewall rule or key ACL is reported as unknown, not as missing. If a service Start was applied and later changed, Verify notes that Windows reset it after Apply.
 • Use it after Apply, after a Windows update, and any time you want to see whether something has come back.
 
 Revert
@@ -957,20 +957,21 @@ Why you might want it
 What it changes (when “policy values only” is off)
 • Policies that disable automatic updates, disable auto-reboot with a user logged on, hide Check for updates, and set Store AutoDownload to 2 (do not automatically download).
 • No phone home: DoNotConnectToWindowsUpdateInternetLocations and DisableWindowsUpdateAccess. Microsoft documents that both of these only apply when an intranet update server is set, so WUServer and WUStatusServer are pointed at {DEAD_WSUS} (a local address that serves nothing) and UseWUServer is turned on. Delivery Optimization is set to mode 99.
-• Services wuauserv, UsoSvc, WaaSMedicSvc and uhssvc (if installed) are set to Disabled and stopped. If a normal write is refused, the app takes ownership of the WaaSMedicSvc service registry key only — never a file or binary — and adds a deny entry so SYSTEM cannot change values on that one key. The original owner and permissions are saved so Revert can put them back.
+• Services wuauserv, UsoSvc, WaaSMedicSvc and uhssvc (if installed) are set to Disabled and stopped. The app then takes ownership of the WaaSMedicSvc and wuauserv service registry keys only — never a file or binary — and adds a deny entry so SYSTEM cannot change values on those keys (Windows may show that deny as DC, which is the same as KEY_SET_VALUE / 0x2). Administrators keep full control, so Temporary allow can still write Start. The original owner and permissions are saved the first time only; a lock already in place is skipped and is never recorded as the original. If a recorded original is already the lock, Revert restores a standard SYSTEM-owned service-key ACL instead. SoftwareDistribution cleanup, if you run it in the same Apply, happens first and does not restart wuauserv or change Start when the kill is in force.
 • Scheduled tasks under WaaSMedic, UpdateOrchestrator and WindowsUpdate are disabled. If Windows refuses the change even for an administrator, a temporary SYSTEM helper task is used, then removed.
-• Outbound firewall rules block those update services: {FW_RULES}. They are scoped to those Windows Update services (and their binaries) only. They do not block this app from checking GitHub for its own updates, and they do not block ordinary HTTPS.
+• Outbound firewall rules block those update services: {FW_RULES}. They are scoped to those Windows Update services (and their binaries) only. They do not block this app from checking GitHub for its own updates, and they do not block ordinary HTTPS. The app looks the rules up with the Windows firewall COM interface, then netsh if needed. If a query is access-denied, Verify reports the rule as unread (unknown), not as missing.
 
 If you tick “Updates: policy values only”, only the basic policy values are written. The no-phone-home policies, services, tasks, key lock and firewall rules are skipped.
 
 Risks
 • {SECURITY_NOTE}
 • Side effects can include a blank Settings ▸ Windows Update page, no Features on Demand / .NET 3.5 installs, and no Microsoft Store app installs or updates until you use Temporary allow.
-• A manual .msu or a repair install / in-place upgrade can undo the kill (it rewrites services, tasks and the WaaSMedicSvc key). The SYSTEM-deny entry on that key can also make a manual cumulative update fail. Revert the Updates tweak before you install updates by hand, then re-apply the kill if you still want it.
+• A manual .msu or a repair install / in-place upgrade can undo the kill (it rewrites services, tasks and the locked service keys). The SYSTEM-deny entry on those keys can also make a manual cumulative update fail. Revert the Updates tweak before you install updates by hand, then re-apply the kill if you still want it.
+• If Verify later says a service Start was reset after Apply, Windows (servicing or an update remediation component) wrote Start back. Re-apply the Updates tweak; the wuauserv key lock is meant to stop that.
 • This app is unsigned, so SmartScreen may warn you, and the toolkit has not been tested on a real Windows PC yet.
 
 How to undo it
-• Tick this tweak and click Revert selected… (or Revert all…). That restores recorded policies, service start types, the WaaSMedicSvc key owner and permissions, tasks, and it deletes the firewall rules.
+• Tick this tweak and click Revert selected… (or Revert all…). That restores recorded policies, service start types, the WaaSMedicSvc and wuauserv key owner and permissions, tasks, and it deletes the firewall rules.
 • To update Store apps for a short time without a full revert, use Temporary allow updates, then Restore update kill.
 ";
 
@@ -1310,7 +1311,7 @@ Before you uninstall
 • If a Temporary allow timer is still running, click Restore update kill first. The timer’s SYSTEM task runs the installed exe; uninstalling without restoring can leave that task pointing at a missing file.
 
 How to uninstall
-• Use Add/Remove Programs, or uninstall.exe in the install folder (C:\\Program Files\\PrimeCrew Tweakinator 5000\\ for new installs; installs from 1.5.2 or earlier stay in C:\\Program Files\\PrimeCrew Software\\PrimeCrew Tweakinator 5000\\).
+• Use Add/Remove Programs, or uninstall.exe in the install folder (C:\\Program Files\\Tweakinator 5000\\ for new installs; installs from 1.5.3–1.6.3 stay in C:\\Program Files\\PrimeCrew Tweakinator 5000\\; installs from 1.5.2 or earlier stay in C:\\Program Files\\PrimeCrew Software\\PrimeCrew Tweakinator 5000\\). An upgrade keeps that folder, removes the old PrimeCrewTweakinator5000.exe and shortcuts, and migrates the Add/Remove Programs entry.
 • That removes the app, its Start menu shortcut, and the Add/Remove Programs entry. The PrimeCrew Software Start menu folder is removed only if it is empty. For an older install in Program Files\\PrimeCrew Software, that parent folder is removed only if it is empty.
 
 The portable zip has no uninstaller: delete the folder you unzipped. The same rule applies — deleting the exe does not revert tweaks. If a portable temporary-allow timer is still running, click Restore update kill first.
@@ -1325,7 +1326,7 @@ Please read these before you rely on the hard update kill or share the app.
 
 • The exe is unsigned, so SmartScreen may say “unknown publisher”. Use More info ▸ Run anyway only if you trust the copy you were given.
 
-• A manual .msu, or a repair install / in-place upgrade, can undo the Updates kill because it rewrites services, tasks and the WaaSMedicSvc key permissions. The SYSTEM-deny entry on that key can also make a manual cumulative update fail. Revert the Updates tweak before you install updates by hand, then re-apply the kill if you still want it. Run Verify afterwards.
+• A manual .msu, or a repair install / in-place upgrade, can undo the Updates kill because it rewrites services, tasks and the locked service-key permissions. The SYSTEM-deny entry on those keys can also make a manual cumulative update fail. Revert the Updates tweak before you install updates by hand, then re-apply the kill if you still want it. Run Verify afterwards.
 
 • Run the app as the account that uses the PC. Per-user settings go to the account that elevates. If you elevate with a different admin account, the header shows a warning and the OneDrive wizard is locked.
 
@@ -1348,7 +1349,7 @@ User Account Control (info only)
 
 Antivirus
 • Microsoft Defender Tamper Protection, if it is on, does not block the tweaks this app makes. That is just information.
-• A third-party antivirus can sometimes block or quarantine this app or the changes it writes. If one is detected, consider adding PrimeCrewTweakinator5000.exe to that product’s allow list (sometimes called exclusions or whitelist) before you Apply. The app never changes your antivirus settings.
+• A third-party antivirus can sometimes block or quarantine this app or the changes it writes. If one is detected, consider adding Tweakinator5000.exe to that product’s allow list (sometimes called exclusions or whitelist) before you Apply. The app never changes your antivirus settings.
 
 Wrong Windows account
 • If the elevated account is not the person signed in to Windows, per-user tweaks (HKCU, the Desktop, and the OneDrive wizard) would affect the wrong profile. The OneDrive wizard stays locked in that case. Close the app and start it again while signed in as that person, with an administrator account for them.

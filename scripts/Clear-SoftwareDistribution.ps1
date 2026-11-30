@@ -9,6 +9,7 @@
     %WINDIR%\SoftwareDistribution\ReportingEvents.log
   Never touches DataStore (update history DB) or the rest of the tree.
   Sequence: check for pending reboot -> stop wuauserv + bits -> delete -> restart only services that were running.
+  Never changes a service Start type. Leaves wuauserv stopped when the Windows Update kill is in force or Start=4.
 
   DO NOT RUN when:
     * an update is installing or a restart is pending (script refuses unless -Force)
@@ -78,7 +79,12 @@ foreach ($t in $targets) {
     }
 }
 
+$state = Get-TweakState
+$killInForce = -not (Get-TweakTempAllow) -and ($state['MODE|Updates'].PolicyOnly -eq $false)
+$si = Get-ServiceStartInfo -Name 'wuauserv'; $wuStart = if ($si) { $si.Start } else { $null }
 foreach ($s in $services) {
+    $leaveDown = ($s -eq 'wuauserv') -and ($killInForce -or $wuStart -eq 4)
+    if ($leaveDown) { Write-TweakLog "Service $s left stopped (Windows Update kill is in force; cleanup does not change Start or restart wuauserv)" 'SKIP'; continue }
     if ($wasRunning.ContainsKey($s) -and $wasRunning[$s]) {
         if ($PSCmdlet.ShouldProcess("Service $s", 'Start')) {
             try { Start-Service -Name $s -ErrorAction Stop; Write-TweakLog "Service $s : Stopped -> Running" 'SET' }

@@ -1,9 +1,13 @@
-; PrimeCrew Tweakinator 5000 Windows installer (NSIS 3, cross-built on Linux with makensis).
+; Tweakinator 5000 Windows installer (NSIS 3, cross-built on Linux with makensis).
 ; Identity values come from scripts/build-release.sh (-D...).
+; Publisher stays "PrimeCrew Software".
 ;
 ; - 64-bit only, requires administrator rights
-; - Fresh installs go to C:\Program Files\PrimeCrew Tweakinator 5000\ (1.2.0–1.5.2 used
+; - Fresh installs go to C:\Program Files\Tweakinator 5000\ (1.5.3–1.6.3 used
+;   C:\Program Files\PrimeCrew Tweakinator 5000\; 1.2.0–1.5.2 used
 ;   C:\Program Files\PrimeCrew Software\PrimeCrew Tweakinator 5000\; existing installs stay where they are)
+; - Upgrade from a pre-1.6.4 install: detect the old uninstall key / exe, update in place,
+;   delete PrimeCrewTweakinator5000.exe and old shortcuts, migrate the ARP key (no orphan entry)
 ; - Start Menu shortcut in the "PrimeCrew Software" folder (all users)
 ; - Listed in Add/Remove Programs (HKLM Uninstall\APP_ID)
 ; - Uninstall does NOT revert tweaks and does NOT delete C:\ProgramData\Win10Tweaks
@@ -22,6 +26,15 @@ Unicode true
 Target amd64-unicode
 !ifndef APP_NAME
   !error "Build with scripts/build-release.sh"
+!endif
+!ifndef LEGACY_APP_ID
+  !define LEGACY_APP_ID "PrimeCrewTweakinator5000"
+!endif
+!ifndef LEGACY_APP_EXE
+  !define LEGACY_APP_EXE "PrimeCrewTweakinator5000.exe"
+!endif
+!ifndef LEGACY_APP_NAME
+  !define LEGACY_APP_NAME "PrimeCrew Tweakinator 5000"
 !endif
 
 !include "MUI2.nsh"
@@ -49,6 +62,7 @@ VIAddVersionKey "CompanyName" "${PUBLISHER}"
 VIAddVersionKey "LegalCopyright" "${PUBLISHER}"
 
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}"
+!define LEGACY_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${LEGACY_APP_ID}"
 !define SM_FOLDER "$SMPROGRAMS\${PUBLISHER}"
 !define SM_LINK "$SMPROGRAMS\${PUBLISHER}\${APP_NAME}.lnk"
 
@@ -100,11 +114,17 @@ Section "${APP_NAME} (required)" SecApp
   File "/oname=LICENSE" "${SRC_DIR}\LICENSE"
   File "/oname=COPYRIGHT" "${SRC_DIR}\COPYRIGHT"
   WriteUninstaller "$INSTDIR\uninstall.exe"
+  ; Pre-1.6.4 exe name, if this is an in-place upgrade of an older install.
+  Delete "$INSTDIR\${LEGACY_APP_EXE}"
+  Delete "$INSTDIR\${LEGACY_APP_EXE}.old"
 
-  ; Upgrade: drop previous shortcuts (Start menu, ungrouped leftover, desktop) so they do not duplicate.
+  ; Upgrade: drop previous shortcuts (Start menu, ungrouped leftover, desktop, pre-1.6.4 name) so they do not duplicate.
   Delete "${SM_LINK}"
   Delete "$SMPROGRAMS\${APP_NAME}.lnk"
   Delete "$DESKTOP\${APP_NAME}.lnk"
+  Delete "${SM_FOLDER}\${LEGACY_APP_NAME}.lnk"
+  Delete "$SMPROGRAMS\${LEGACY_APP_NAME}.lnk"
+  Delete "$DESKTOP\${LEGACY_APP_NAME}.lnk"
 
   ${GetSize} "$INSTDIR" "/S=0K" $3 $4 $5
   IntFmt $3 "0x%08X" $3
@@ -120,6 +140,10 @@ Section "${APP_NAME} (required)" SecApp
   WriteRegDWORD HKLM "${UNINST_KEY}" "EstimatedSize" $3
   WriteRegDWORD HKLM "${UNINST_KEY}" "VersionMajor" ${VERSION_MAJOR}
   WriteRegDWORD HKLM "${UNINST_KEY}" "VersionMinor" ${VERSION_MINOR}
+  ; Migrate the pre-1.6.4 ARP entry so Add/Remove Programs does not show both names.
+  ${If} "${LEGACY_UNINST_KEY}" != "${UNINST_KEY}"
+    DeleteRegKey HKLM "${LEGACY_UNINST_KEY}"
+  ${EndIf}
 SectionEnd
 
 Section "Start Menu shortcut" SecStart
@@ -177,17 +201,17 @@ Function TrimDir
   Pop $1
 FunctionEnd
 
-Function DetectExistingInstall
-  ; Existing install = HKLM uninstall key has InstallLocation and the exe is still there.
-  StrCpy $Upgrade 0
-  StrCpy $InstalledVersion ""
-  StrCpy $ExistingDir ""
+Function TryDetectInstall
+  ; $R8 = uninstall key, $R9 = exe file name. No-op if $Upgrade is already 1.
+  ${If} $Upgrade == 1
+    Return
+  ${EndIf}
   ClearErrors
-  ReadRegStr $0 HKLM "${UNINST_KEY}" "InstallLocation"
+  ReadRegStr $0 HKLM "$R8" "InstallLocation"
   ${If} $0 != ""
     Call TrimDir
-    ${If} ${FileExists} "$0\${APP_EXE}"
-      ReadRegStr $1 HKLM "${UNINST_KEY}" "DisplayVersion"
+    ${If} ${FileExists} "$0\$R9"
+      ReadRegStr $1 HKLM "$R8" "DisplayVersion"
       ${If} $1 == ""
         StrCpy $1 "?"
       ${EndIf}
@@ -197,6 +221,46 @@ Function DetectExistingInstall
       StrCpy $INSTDIR $0
     ${EndIf}
   ${EndIf}
+FunctionEnd
+
+Function DetectDirIfExists
+  ; $0 = folder. Accepts the current or legacy exe name.
+  ${If} $Upgrade == 1
+    Return
+  ${EndIf}
+  ${If} ${FileExists} "$0\${APP_EXE}"
+  ${OrIf} ${FileExists} "$0\${LEGACY_APP_EXE}"
+    StrCpy $Upgrade 1
+    StrCpy $InstalledVersion "?"
+    StrCpy $ExistingDir $0
+    StrCpy $INSTDIR $0
+  ${EndIf}
+FunctionEnd
+
+Function DetectExistingInstall
+  ; Existing install = uninstall key (current or pre-1.6.4) has InstallLocation and the exe is still there,
+  ; or a known default Program Files folder still holds the exe.
+  StrCpy $Upgrade 0
+  StrCpy $InstalledVersion ""
+  StrCpy $ExistingDir ""
+  StrCpy $R8 "${UNINST_KEY}"
+  StrCpy $R9 "${APP_EXE}"
+  Call TryDetectInstall
+  StrCpy $R8 "${UNINST_KEY}"
+  StrCpy $R9 "${LEGACY_APP_EXE}"
+  Call TryDetectInstall
+  StrCpy $R8 "${LEGACY_UNINST_KEY}"
+  StrCpy $R9 "${APP_EXE}"
+  Call TryDetectInstall
+  StrCpy $R8 "${LEGACY_UNINST_KEY}"
+  StrCpy $R9 "${LEGACY_APP_EXE}"
+  Call TryDetectInstall
+  StrCpy $0 "$PROGRAMFILES64\${APP_NAME}"
+  Call DetectDirIfExists
+  StrCpy $0 "$PROGRAMFILES64\${LEGACY_APP_NAME}"
+  Call DetectDirIfExists
+  StrCpy $0 "$PROGRAMFILES64\${PUBLISHER}\${LEGACY_APP_NAME}"
+  Call DetectDirIfExists
 FunctionEnd
 
 Function SetTexts
@@ -340,9 +404,15 @@ Section "un.${APP_NAME}" UnSecApp
   Delete "${SM_LINK}"
   Delete "$SMPROGRAMS\${APP_NAME}.lnk"
   Delete "$DESKTOP\${APP_NAME}.lnk"
+  Delete "${SM_FOLDER}\${LEGACY_APP_NAME}.lnk"
+  Delete "$SMPROGRAMS\${LEGACY_APP_NAME}.lnk"
+  Delete "$DESKTOP\${LEGACY_APP_NAME}.lnk"
   ; Remove the publisher Start menu folder only if it is now empty.
   RMDir "${SM_FOLDER}"
   Delete "$INSTDIR\${APP_EXE}"
+  Delete "$INSTDIR\${LEGACY_APP_EXE}"
+  Delete "$INSTDIR\${LEGACY_APP_EXE}.old"
+  Delete "$INSTDIR\${APP_EXE}.old"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\COPYRIGHT"
@@ -355,6 +425,7 @@ Section "un.${APP_NAME}" UnSecApp
     RMDir "$0"
   ${EndIf}
   DeleteRegKey HKLM "${UNINST_KEY}"
+  DeleteRegKey HKLM "${LEGACY_UNINST_KEY}"
 SectionEnd
 
 Function un.onInit

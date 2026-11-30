@@ -1,6 +1,14 @@
 # Changelog
 
-User-facing history for PrimeCrew Tweakinator 5000.
+User-facing history for Tweakinator 5000 (published by PrimeCrew Software).
+
+## 1.6.4
+
+- Rename: the user-facing app name is now **Tweakinator 5000** (window title, About, Help, README, Start menu shortcut under PrimeCrew Software). The publisher stays PrimeCrew Software. The exe is `Tweakinator5000.exe`; installer and zip names are `Tweakinator5000-v1.6.4-setup.exe` and `Tweakinator5000-v1.6.4-win64.zip`. The GitHub repo is `https://github.com/primecrew/Tweakinator5000`. Settings still live under `C:\ProgramData\Win10Tweaks`. An upgrade from 1.6.3 (or earlier) stays in the existing folder, removes `PrimeCrewTweakinator5000.exe` and old shortcuts, and migrates the Add/Remove Programs entry. v1.6.3 clients can still update: this release also publishes the same files under the old `PrimeCrewTweakinator5000-` asset names. A portable update from an older exe writes `Tweakinator5000.exe` and renames the old exe to `.old`.
+- Windows Update kill, firewall: looking the NoWU rules up with `Get-NetFirewallRule` can return Access denied even when elevated; that was treated as “missing.” The app now uses the Windows firewall COM interface (`HNetCfg.FwPolicy2`), then `netsh`, and treats a failed query as unknown, not missing. The same method is used to add, skip, and remove rules, and in the PowerShell kit.
+- Windows Update kill, WaaSMedic lock: Windows renders the SYSTEM Set-Value deny ACE as `DC` (not the literal `0x2` the check looked for), so a lock that was already applied looked “not locked,” and a second Apply added a duplicate deny ACE. The check now parses the ACE mask (0x2 / DC / KEY_SET_VALUE). If the key is already locked, Apply skips and does not overwrite the recorded original. A lock SDDL is never recorded as the original. If Revert finds a recorded original that is already the lock, it restores a standard SYSTEM-owned service-key ACL instead. `Get-Acl` “path does not exist” on that key is a PowerShell provider quirk, not a missing key.
+- Windows Update kill, wuauserv Start: after Apply set wuauserv to Disabled, Windows could write Start back to Manual because the wuauserv key was not locked (WaaSMedic stayed Disabled because its key was locked). SoftwareDistribution cleanup in the same Apply-all could also restart wuauserv before the kill (it did not change Start; the kill still ran after). Cleanup now leaves wuauserv stopped when the kill is in force or Start is already 4, and never changes Start. The wuauserv service key is locked the same way as WaaSMedic, so SYSTEM cannot write Start back; Temporary allow still works as an administrator. Verify and the card note “Windows reset this after Apply” when state shows the service was already set. Re-apply Updates after you install this version, then reboot and Verify.
+- Other: after `sc.exe` sets a start type, the app re-reads it and falls through to the registry if it did not stick. WU agent NotificationLevel is informational only and is not counted on the card. Failing or unread sub-items are listed on the card. An unreadable ACL is unknown, not “not locked.”
 
 ## 1.6.3
 

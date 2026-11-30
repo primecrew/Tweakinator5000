@@ -1,18 +1,18 @@
-# PrimeCrew Tweakinator 5000
+# Tweakinator 5000
 
-PrimeCrew Tweakinator 5000 is a small Windows 10 and Windows 11 utility from **PrimeCrew Software**. It lets you apply a handful of conservative tweaks — nothing changes until you confirm, and you can **Verify** or **Revert** anytime.
+Tweakinator 5000 is a small Windows 10 and Windows 11 utility from **PrimeCrew Software**. It lets you apply a handful of conservative tweaks — nothing changes until you confirm, and you can **Verify** or **Revert** anytime.
 
-![PrimeCrew Tweakinator 5000, with the menu bar and circled question-mark tips](docs/screenshots/01-main-menu-bar.png)
+![Tweakinator 5000, with the menu bar and circled question-mark tips](docs/screenshots/01-main-menu-bar.png)
 
 ## Download
 
-Get the latest files from the **[Releases page](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/latest)** (no GitHub account needed). The current release is **v1.6.3**.
+Get the latest files from the **[Releases page](https://github.com/primecrew/Tweakinator5000/releases/latest)** (no GitHub account needed). The current release is **v1.6.4**.
 
-- **Installer version (recommended)** — [PrimeCrewTweakinator5000-v1.6.3-setup.exe](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/download/v1.6.3/PrimeCrewTweakinator5000-v1.6.3-setup.exe)  
+- **Installer version (recommended)** — [Tweakinator5000-v1.6.4-setup.exe](https://github.com/primecrew/Tweakinator5000/releases/download/v1.6.4/Tweakinator5000-v1.6.4-setup.exe)  
   A normal setup. It adds a Start menu entry under PrimeCrew Software and appears in Add/Remove Programs.
 
-- **Portable version (no install) — [PrimeCrewTweakinator5000-v1.6.3-win64.zip](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/download/v1.6.3/PrimeCrewTweakinator5000-v1.6.3-win64.zip)**  
-  Unzip anywhere, run `PrimeCrewTweakinator5000.exe`. Nothing gets installed, and you can run it from a USB stick.
+- **Portable version (no install) — [Tweakinator5000-v1.6.4-win64.zip](https://github.com/primecrew/Tweakinator5000/releases/download/v1.6.4/Tweakinator5000-v1.6.4-win64.zip)**  
+  Unzip anywhere, run `Tweakinator5000.exe`. Nothing gets installed, and you can run it from a USB stick.
 
 Each release also includes a `SHA256SUMS.txt` of the setup and the zip, which the in-app updater checks before installing an update.
 
@@ -20,16 +20,16 @@ Each release also includes a `SHA256SUMS.txt` of the setup and the zip, which th
 
 The exe is unsigned, so Windows SmartScreen may say “Windows protected your PC.” Click **More info**, then **Run anyway**.
 
-**Installer details:** the setup is 64-bit only. A new installation goes to `C:\Program Files\PrimeCrew Tweakinator 5000\` by default. An existing installation (including one from 1.5.2 or earlier in `C:\Program Files\PrimeCrew Software\PrimeCrew Tweakinator 5000\`) is updated where it is and never moved. The Start menu entry stays in the **PrimeCrew Software** folder. An upgrade removes previous shortcuts first so they do not duplicate.
+**Installer details:** the setup is 64-bit only. A new installation goes to `C:\Program Files\Tweakinator 5000\` by default. An existing installation (including one from 1.5.3–1.6.3 in `C:\Program Files\PrimeCrew Tweakinator 5000\`, or from 1.5.2 or earlier in `C:\Program Files\PrimeCrew Software\PrimeCrew Tweakinator 5000\`) is updated where it is and never moved. The Start menu entry stays in the **PrimeCrew Software** folder, now labelled **Tweakinator 5000**. An upgrade removes the old `PrimeCrewTweakinator5000.exe` and previous shortcuts, and migrates the Add/Remove Programs entry so there is no leftover name.
 
-The installer says plainly what it is about to do. A **new installation** shows “New installation” with an editable **Install to:** path and a Browse button. When the app is already installed (found through its Add/Remove Programs entry: version and install location), the first page and the Ready to Install page show **“Updating existing installation: PrimeCrew Tweakinator 5000 v<old> → v<new>”** with a read-only **Installed in:** path. An update is never moved; it always goes into the existing folder (a silent `/D=` is ignored on an update). The last page says “Installed v<new> to <path>” or “Updated to v<new> in <path>”.
+The installer says plainly what it is about to do. A **new installation** shows “New installation” with an editable **Install to:** path and a Browse button. When the app is already installed (found through its Add/Remove Programs entry: version and install location), the first page and the Ready to Install page show **“Updating existing installation: Tweakinator 5000 v<old> → v<new>”** with a read-only **Installed in:** path. An update is never moved; it always goes into the existing folder (a silent `/D=` is ignored on an update). The last page says “Installed v<new> to <path>” or “Updated to v<new> in <path>”.
 
 | New installation | Updating an existing installation |
 |---|---|
 | ![New installation page with an editable Install to path and Browse button](docs/screenshots/10-installer-new.png) | ![Updating existing installation banner with a read-only Installed in path](docs/screenshots/12-installer-update.png) |
 | ![Installation complete: Installed v1.5.3 to the chosen path](docs/screenshots/11-installer-new-finish.png) | ![Update complete: Updated to v1.5.3 in the existing path](docs/screenshots/14-installer-update-finish.png) |
 
-**Portable details:** unzip and run `PrimeCrewTweakinator5000.exe` from any folder (for example `C:\Apps\PrimeCrewTweakinator5000\` or a USB stick).
+**Portable details:** unzip and run `Tweakinator5000.exe` from any folder (for example `C:\Apps\Tweakinator5000\` or a USB stick). An in-app update of an older portable copy downloads the new exe name, renames `PrimeCrewTweakinator5000.exe` to `.old`, and starts `Tweakinator5000.exe`.
 
 **Uninstall:** use Add/Remove Programs or `uninstall.exe` in the install folder. Uninstalling removes the app, its Start menu shortcut, and the Add/Remove Programs entry. It does **not** revert any tweaks you applied, and it does **not** delete logs, recorded originals, or backups under `C:\ProgramData\Win10Tweaks`. Revert stays an in-app action: if you want your previous Windows settings back, run the app and click **Revert** before uninstalling. The uninstaller also shows this note. The **PrimeCrew Software** Start menu folder is removed only if it is empty. For an older install that lives in `C:\Program Files\PrimeCrew Software\`, that parent folder is removed only if it is empty (other PrimeCrew Software apps may be there).
 
@@ -179,7 +179,7 @@ A classic menu bar sits across the top:
 - **File** — Copy PowerShell script, Open logs folder (`C:\ProgramData\Win10Tweaks\Logs`), Exit.
 - **View** — Theme (System, Dark, Light, High contrast). Text size stays in the header (and **Ctrl +/−/0**, **Ctrl+wheel**).
 - **Options** — Expert mode (off by default, saved in `ui.json`). Apply-time checkboxes (restore point, policy only, keep Microsoft 365, cleanup override) stay in the Apply options card.
-- **Help** — Help contents (F1), and **About PrimeCrew Tweakinator 5000…**
+- **Help** — Help contents (F1), and **About Tweakinator 5000…**
 
 The Help window is resizable, with a topic list on the left and readable text on the right. It covers getting started, the pre-flight check, Clean temp files, Quick fixes (rebuild the icon cache), desktop icon layouts (with screenshots in that topic), every tweak (what it changes, why you might want it, risks, and how to undo it — registry lists are generated from the same catalog the app uses), Temporary allow, the OneDrive wizard step by step, themes, the PowerShell fallback, how to read the log, logs and saved state, uninstalling, and known limits. A small “Help” link on each tweak and in the wizard opens the matching topic.
 
@@ -298,7 +298,7 @@ PATH="<llvm-mingw>/bin:$PATH" ./scripts/build-release.sh
 build.cmd
 ```
 
-Output: `app\target\release\PrimeCrewTweakinator5000.exe`.
+Output: `app\target\release\Tweakinator5000.exe`.
 
 **Linux cross-compile (exe only):**
 
@@ -307,16 +307,16 @@ cd app
 PATH="<llvm-mingw>/bin:$PATH" cargo build --release --target x86_64-pc-windows-gnullvm
 ```
 
-Output: `app/target/x86_64-pc-windows-gnullvm/release/PrimeCrewTweakinator5000.exe`.
+Output: `app/target/x86_64-pc-windows-gnullvm/release/Tweakinator5000.exe`.
 
 Release artifacts:
 
 ```
-PrimeCrewTweakinator5000-v1.6.3-setup.exe
-PrimeCrewTweakinator5000-v1.6.3-win64.zip
+Tweakinator5000-v1.6.4-setup.exe
+Tweakinator5000-v1.6.4-win64.zip
 SHA256SUMS.txt
-  PrimeCrewTweakinator5000/PrimeCrewTweakinator5000.exe
-  PrimeCrewTweakinator5000/README.md
+  Tweakinator5000/Tweakinator5000.exe
+  Tweakinator5000/README.md
 ```
 
 Every build must carry the version in the window title / About, in the exe version info (`FileVersion` / `ProductVersion`), in the installer filename, and in the zip filename.
@@ -325,7 +325,7 @@ Every build must carry the version in the window title / About, in the exe versi
 
 Copyright (C) 2026 PrimeCrew Software
 
-PrimeCrew Tweakinator 5000 is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version (GPL-3.0-or-later). See [LICENSE](LICENSE) and [COPYRIGHT](COPYRIGHT). Releases v1.5.4 and later are GPL-3.0-or-later; earlier releases (v1.5.3 and before) remain under the MIT License. The installer and the portable zip include both files.
+Tweakinator 5000 is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version (GPL-3.0-or-later). See [LICENSE](LICENSE) and [COPYRIGHT](COPYRIGHT). Releases v1.5.4 and later are GPL-3.0-or-later; earlier releases (v1.5.3 and before) remain under the MIT License. The installer and the portable zip include both files.
 
 ## Sources (fetched November 2026)
 

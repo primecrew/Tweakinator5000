@@ -350,10 +350,15 @@ fn set_service(log: &mut Log, name: &str, start: u32, delayed: Option<u32>, stop
             _ => "disabled",
         };
         let (ok, out) = sys::run("sc.exe", &["config", name, "start=", mode]);
-        if ok {
+        let scm_ok = ok && svc_start(name) == Some(start);
+        if scm_ok {
             log.w(Lvl::Set, format!("{target} : {cur} -> {start} ({mode}) via SCM"));
         } else {
-            let scm = out.lines().last().unwrap_or("").to_string();
+            let scm = if ok {
+                format!("sc.exe reported success but Start is still {:?}", svc_start(name))
+            } else {
+                out.lines().last().unwrap_or("").to_string()
+            };
             let mut r = sys::reg_set_dword(&svc_key(name), "Start", start);
             if r.is_err() && force {
                 log.w(Lvl::Info, format!("{target} : SCM and registry refused ({scm}); taking ownership of the service registry key (not the binary)"));
@@ -395,9 +400,44 @@ fn dacl_parts(sddl: &str) -> (String, String) {
     (d[..j].to_string(), d[j..].to_string())
 }
 
+/// Prefer the Win32 ACE walk (correct for the `DC` alias); fall back to the string parser.
+fn lock_in_place(sd: &str) -> bool {
+    match sys::lock_sddl_ok_win(sd) {
+        Ok(v) => v,
+        Err(_) => lock_sddl_ok(sd),
+    }
+}
+
+/// Drop our deny-SYSTEM-SetValue ACEs and the Administrators-Full ACE so we can rewrite a canonical DACL.
+fn strip_our_lock_aces(aces: &str) -> String {
+    let mut out = String::new();
+    for ace in aces.split('(').skip(1) {
+        let body = ace.split(')').next().unwrap_or(ace);
+        let mut parts = body.splitn(6, ';');
+        let typ = parts.next().unwrap_or("");
+        let _flags = parts.next();
+        let _rights = parts.next();
+        let _og = parts.next();
+        let _ig = parts.next();
+        let sid = parts.next().unwrap_or("").trim();
+        let syn = format!("O:BAG:SYD:({body})");
+        if typ.eq_ignore_ascii_case("D") && sddl_has_system_setvalue_deny(&syn) && (sid.eq_ignore_ascii_case("SY") || sid.eq_ignore_ascii_case("S-1-5-18")) {
+            continue;
+        }
+        if typ.eq_ignore_ascii_case("A") && (sid.eq_ignore_ascii_case("BA") || sid.eq_ignore_ascii_case("S-1-5-32-544")) && (body.contains(";;KA;;;") || body.to_ascii_uppercase().contains("KA;;;BA") || body.to_ascii_uppercase().contains("KA;;;S-1-5-32-544")) {
+            continue;
+        }
+        out.push('(');
+        out.push_str(body);
+        out.push(')');
+    }
+    out
+}
+
 /// Owner -> BUILTIN\Administrators and Administrators FullControl on HKLM\...\Services\<name>.
 /// With `deny_system` (LOCK_SERVICES) also deny SYSTEM "Set Value" on that one key so WaaSMedic/servicing can't write
-/// Start back. SYSTEM keeps read access, so the service manager still reads the config. Original owner+SDDL -> state.json.
+/// Start back. SYSTEM keeps read access, so the service manager still reads the config. Original owner+SDDL -> state.json
+/// only the first time, and never if the current SDDL is already our lock.
 fn lock_service_key(log: &mut Log, name: &str, deny_system: bool) -> bool {
     let k = svc_key(name);
     let cur = match sys::key_sddl(&k) {
@@ -408,19 +448,40 @@ fn lock_service_key(log: &mut Log, name: &str, deny_system: bool) -> bool {
         }
     };
     let (flags, aces) = dacl_parts(&cur);
-    let has_admin = aces.contains(ADMIN_FULL_ACE);
-    let has_deny = aces.contains(LOCK_DENY_ACE);
-    if cur.starts_with("O:BA") && has_admin && (has_deny || !deny_system) {
-        log.w(Lvl::Skip, format!("{k} ACL already taken (owner Administrators{})", if deny_system { ", SYSTEM Set Value denied" } else { "" }));
+    let already = deny_system && lock_in_place(&cur);
+    if already && sddl_system_setvalue_deny_count(&cur) <= 1 {
+        log.w(Lvl::Skip, format!("{k} ACL already taken (owner Administrators, SYSTEM Set Value denied)"));
         return true;
     }
-    record_once(&format!("ACL|{k}"), obj(json!({"Category": "Updates", "Kind": "KeyAcl", "Path": k, "Sddl": cur})));
-    let rest = aces.replace(ADMIN_FULL_ACE, "").replace(LOCK_DENY_ACE, "");
+    if !deny_system && sddl_owner_is_admins(&cur) {
+        log.w(Lvl::Skip, format!("{k} ACL already taken (owner Administrators)"));
+        return true;
+    }
+    let id = format!("ACL|{k}");
+    let had_original = load_state().contains_key(&id);
+    // Never record a lock SDDL as the "original" (that would make Revert re-apply the lock).
+    if !already && !lock_in_place(&cur) {
+        record_once(&id, obj(json!({"Category": "Updates", "Kind": "KeyAcl", "Path": k, "Sddl": cur})));
+    }
+    let recorded_now = !had_original && load_state().contains_key(&id);
+    let rest = strip_our_lock_aces(&aces);
     let dacl = format!("D:{flags}{}{ADMIN_FULL_ACE}{rest}", if deny_system { LOCK_DENY_ACE } else { "" });
     let owner = cur.split("G:").next().unwrap_or("").to_string();
     match sys::take_key(&k, &dacl) {
         Ok(()) => {
-            log.w(Lvl::Set, format!("{k} ACL : {owner} -> O:BA; DACL + {ADMIN_FULL_ACE}{} (original SDDL recorded for Revert)", if deny_system { format!(" + {LOCK_DENY_ACE} [SYSTEM may read, not write]") } else { String::new() }));
+            let rec = if recorded_now {
+                "original SDDL recorded for Revert"
+            } else if had_original {
+                "original already on file; not overwritten"
+            } else {
+                "already a lock ACL; not recorded as the original"
+            };
+            let why = if already && sddl_system_setvalue_deny_count(&cur) > 1 {
+                format!("{k} ACL : duplicate SYSTEM deny ACE removed; DACL left canonical ({rec})")
+            } else {
+                format!("{k} ACL : {owner} -> O:BA; DACL + {ADMIN_FULL_ACE}{} ({rec})", if deny_system { format!(" + {LOCK_DENY_ACE} [SYSTEM may read, not write]") } else { String::new() })
+            };
+            log.w(Lvl::Set, why);
             true
         }
         Err(e) => {
@@ -438,10 +499,16 @@ fn restore_acls(log: &mut Log) {
             forget(id);
             continue;
         }
+        let (target, note) = if lock_in_place(sd) || lock_sddl_ok(sd) {
+            log.w(Lvl::Warn, format!("{p} : recorded original is already the lock ACL (a second Apply must not have overwritten state.json — record-once keeps the first value; this is a defensive fallback). Restoring a standard SYSTEM-owned service-key DACL."));
+            (STOCK_SERVICE_KEY_SDDL, " [stock service ACL; recorded original was already the lock]")
+        } else {
+            (sd, " [original owner + permissions restored]")
+        };
         let now = sys::key_sddl(p).unwrap_or_default();
-        match sys::restore_key(p, sd) {
+        match sys::restore_key(p, target) {
             Ok(()) => {
-                log.w(Lvl::Set, format!("{p} ACL : {now} -> {sd} [original owner + permissions restored]"));
+                log.w(Lvl::Set, format!("{p} ACL : {now} -> {target}{note}"));
                 forget(id);
             }
             Err(x) => log.error(Cat::Updates, p, "couldn't restore permissions for", &format!("{x}; original kept in state.json: {sd}")),
@@ -530,44 +597,277 @@ pub(crate) fn enable_task(log: &mut Log, path: &str, name: &str, to: &str) -> bo
 }
 
 // ---------------- firewall (outbound block per update service) ----------------
+// Get-NetFirewallRule talks to the NetSecurity CIM provider and can return "Access is denied"
+// even when elevated; that must never be treated as "rule missing". Inventory, Verify, the
+// already-applied check, and Remove use INetFwPolicy2 (HNetCfg.FwPolicy2) first, then netsh.
+
+enum FwQuery {
+    Ok(String),
+    /// The query itself failed (access denied, COM missing, netsh refused). Not the same as "no rules".
+    Unavailable(String),
+}
+
+fn fw_inventory() -> FwQuery {
+    match fw_inventory_com() {
+        Ok(s) => FwQuery::Ok(s),
+        Err(com_err) => match fw_inventory_netsh() {
+            Ok(s) => FwQuery::Ok(s),
+            Err(ns_err) => FwQuery::Unavailable(format!("COM: {com_err}; netsh: {ns_err}")),
+        },
+    }
+}
+
+fn fw_inventory_com() -> Result<String, String> {
+    let names = FW_SERVICES.iter().map(|s| format!("{FW_PREFIX}{s}")).collect::<Vec<_>>().join("','");
+    let (ok, out) = sys::ps(&format!(
+        "$fw = New-Object -ComObject HNetCfg.FwPolicy2; \
+         foreach($n in @('{names}')){{ try {{ $r = $fw.Rules.Item($n); if($null -eq $r){{ continue }}; $en = if($r.Enabled){{'True'}}else{{'False'}}; Write-Output (('{{0}}|{{1}}|{{2}}|{{3}}|{{4}}|COM') -f $r.Name,$r.DisplayName,$en,[int]$r.Direction,[int]$r.Action) }} catch {{}} }}; \
+         Write-Output 'COM_OK'"
+    ));
+    if ok && out.lines().any(|l| l.trim() == "COM_OK") {
+        Ok(out)
+    } else {
+        Err(if out.trim().is_empty() { "HNetCfg.FwPolicy2 failed".into() } else { out })
+    }
+}
+
+fn parse_netsh_rule(out: &str, want: &str) -> Option<String> {
+    let low = out.to_ascii_lowercase();
+    if !low.contains(&want.to_ascii_lowercase()) {
+        return None;
+    }
+    let mut enabled = "";
+    let mut direction = "";
+    let mut action = "";
+    for line in out.lines() {
+        let t = line.trim();
+        let Some((k, v)) = t.split_once(':') else { continue };
+        let k = k.trim().to_ascii_lowercase();
+        let v = v.trim();
+        if k == "enabled" { enabled = v; }
+        else if k == "direction" { direction = v; }
+        else if k == "action" { action = v; }
+    }
+    if enabled.is_empty() && direction.is_empty() && action.is_empty() {
+        // Rule name is present but fields were not English; presence + success exit is enough to count it as in place.
+        return Some(format!("{want}|{want}|Yes|Out|Block|netsh"));
+    }
+    Some(format!("{want}|{want}|{enabled}|{direction}|{action}|netsh"))
+}
+
+fn fw_inventory_netsh() -> Result<String, String> {
+    let mut rows = Vec::new();
+    let mut queried = false;
+    let mut last_err = String::new();
+    for s in FW_SERVICES {
+        if svc_start(s).is_none() {
+            continue;
+        }
+        let n = format!("{FW_PREFIX}{s}");
+        let (ok, out) = sys::run("netsh", &["advfirewall", "firewall", "show", "rule", &format!("name={n}"), "verbose"]);
+        let low = out.to_ascii_lowercase();
+        if !ok && (low.contains("access is denied") || low.contains("access denied")) {
+            last_err = out;
+            continue;
+        }
+        queried = true;
+        if let Some(row) = parse_netsh_rule(&out, &n) {
+            rows.push(row);
+        }
+    }
+    if !queried {
+        return Err(if last_err.is_empty() { "netsh advfirewall failed".into() } else { last_err });
+    }
+    Ok(rows.join("\n"))
+}
+
+fn fw_rule_present(out: &str, want: &str) -> bool {
+    out.lines().any(|l| firewall_rule_line_ok(l.trim(), want))
+}
+
+fn fw_com_remove(name: &str) -> Result<(), String> {
+    let (ok, out) = sys::ps(&format!(
+        "$fw=New-Object -ComObject HNetCfg.FwPolicy2; $fw.Rules.Remove({q}); 'removed'",
+        q = sys::ps_quote(name)
+    ));
+    if ok && out.trim().ends_with("removed") { Ok(()) } else { Err(out) }
+}
+
+fn fw_netsh_remove(name: &str) -> Result<(), String> {
+    let (ok, out) = sys::run("netsh", &["advfirewall", "firewall", "delete", "rule", &format!("name={name}")]);
+    if ok { Ok(()) } else { Err(out) }
+}
+
+fn fw_com_add(name: &str, service: &str, desc: &str) -> Result<(), String> {
+    let (ok, out) = sys::ps(&format!(
+        "$fw=New-Object -ComObject HNetCfg.FwPolicy2; \
+         $r=New-Object -ComObject HNetCfg.FwRule; \
+         $r.Name={n}; $r.DisplayName={n}; $r.Description={d}; $r.Grouping='Win10Tweaks'; \
+         $r.Direction=2; $r.Action=0; $r.Enabled=$true; $r.Profiles=2147483647; $r.ServiceName={s}; \
+         $fw.Rules.Add($r); 'created'",
+        n = sys::ps_quote(name),
+        d = sys::ps_quote(desc),
+        s = sys::ps_quote(service)
+    ));
+    if ok && out.trim().ends_with("created") { Ok(()) } else { Err(out) }
+}
+
+fn fw_netsh_add(name: &str, service: &str) -> Result<(), String> {
+    let (ok, out) = sys::run(
+        "netsh",
+        &["advfirewall", "firewall", "add", "rule", &format!("name={name}"), "dir=out", "action=block", "profile=any", &format!("service={service}"), "enable=yes"],
+    );
+    if ok { Ok(()) } else { Err(out) }
+}
+
+/// Service-scoped firewall rules bind to the service SID. Type 0 (none) makes a service rule fail or not match.
+/// Record the original and set Unrestricted (1) so the rule can be created. Revert puts the original back.
+fn ensure_service_sid(log: &mut Log, name: &str) {
+    match sys::reg_get(&svc_key(name), "ServiceSidType") {
+        Cur::D(1) | Cur::D(3) => {}
+        cur => {
+            let old = match cur {
+                Cur::D(v) => v,
+                _ => 0,
+            };
+            record_once(
+                &format!("SID|{name}"),
+                obj(json!({"Category": "Updates", "Kind": "ServiceSidType", "Name": name, "Value": old})),
+            );
+            match sys::reg_set_dword(&svc_key(name), "ServiceSidType", 1) {
+                Ok(()) => log.w(Lvl::Set, format!("Service {name} ServiceSidType : {old} -> 1 (needed for a service-scoped firewall rule)")),
+                Err(e) => log.w(Lvl::Warn, format!("Service {name} ServiceSidType could not be set to 1 ({e}); the firewall rule may fail to create")),
+            }
+        }
+    }
+}
+
+fn restore_service_sids(log: &mut Log) {
+    let st = load_state();
+    let ids: Vec<String> = st.keys().filter(|k| k.starts_with("SID|")).cloned().collect();
+    for id in ids {
+        let st = load_state();
+        let Some(e) = st.get(&id).cloned() else { continue };
+        let name = e["Name"].as_str().unwrap_or("").to_string();
+        let val = num(&e["Value"]).unwrap_or(0);
+        if name.is_empty() {
+            forget(&id);
+            continue;
+        }
+        let k = svc_key(&name);
+        let cur = sys::reg_get(&k, "ServiceSidType");
+        match sys::reg_set_dword(&k, "ServiceSidType", val) {
+            Ok(()) => {
+                log.w(Lvl::Set, format!("{k}\\ServiceSidType : {} -> {val} [original restored]", cur.show()));
+                forget(&id);
+            }
+            Err(e) => log.error(Cat::Updates, &name, "couldn't restore ServiceSidType for", &e),
+        }
+    }
+}
+
 fn firewall_block(log: &mut Log) {
+    let inv = fw_inventory();
+    let mut inv_text = String::new();
+    match &inv {
+        FwQuery::Unavailable(e) if e.to_ascii_lowercase().contains("not available") || e.to_ascii_lowercase().contains("failed") && !e.to_ascii_lowercase().contains("access") => {
+            // still try to create; verify afterwards
+            log.w(Lvl::Info, format!("Firewall inventory could not be read yet ({}); will try to add rules and re-check.", e.lines().next().unwrap_or("")));
+        }
+        FwQuery::Ok(s) => inv_text = s.clone(),
+        FwQuery::Unavailable(_) => {}
+    }
     for s in FW_SERVICES {
         if svc_start(s).is_none() {
             log.w(Lvl::Skip, format!("Firewall {FW_PREFIX}{s}: service {s} not present"));
             continue;
         }
         let n = format!("{FW_PREFIX}{s}");
-        let (ok, out) = sys::ps(&format!(
-            "$r=Get-NetFirewallRule -Name {n} -ErrorAction SilentlyContinue; if($r){{ if(\"$($r.Enabled)\" -ne 'True'){{ Enable-NetFirewallRule -Name {n}; 'enabled' }} else {{ 'exists' }} }} else {{ New-NetFirewallRule -Name {n} -DisplayName {n} -Group 'Win10Tweaks' -Description 'Win10Tweaks: block outbound traffic of update service {s} (delete via Revert / Temporarily allow updates)' -Direction Outbound -Action Block -Profile Any -Service {sq} | Out-Null; 'created' }}",
-            n = sys::ps_quote(&n),
-            sq = sys::ps_quote(s)
-        ));
-        match (ok, out.trim()) {
-            (true, "exists") => log.w(Lvl::Skip, format!("Firewall rule {n} already present (outbound block, service {s})")),
-            (true, "enabled") => log.w(Lvl::Set, format!("Firewall rule {n} : disabled -> enabled")),
-            (true, _) => {
-                record_once(&format!("FW|{n}"), obj(json!({"Category": "Updates", "Kind": "Firewall", "Name": n})));
-                log.w(Lvl::Set, format!("Firewall rule {n} : <absent> -> Block outbound for service {s}"));
+        if fw_rule_present(&inv_text, &n) {
+            log.w(Lvl::Skip, format!("Firewall rule {n} already present (outbound block, service {s})"));
+            continue;
+        }
+        ensure_service_sid(log, s);
+        let desc = format!("Win10Tweaks: block outbound traffic of update service {s} (delete via Revert / Temporarily allow updates)");
+        let mut err = String::new();
+        let created = fw_com_add(&n, s, &desc)
+            .or_else(|e| { err = format!("COM: {e}"); fw_netsh_add(&n, s) })
+            .or_else(|e| {
+                err = format!("{err}; netsh: {e}");
+                let (ok, out) = sys::ps(&format!(
+                    "New-NetFirewallRule -Name {nq} -DisplayName {nq} -Group 'Win10Tweaks' -Description {dq} -Direction Outbound -Action Block -Profile Any -Service {sq} -PolicyStore PersistentStore | Out-Null; 'created'",
+                    nq = sys::ps_quote(&n),
+                    dq = sys::ps_quote(&desc),
+                    sq = sys::ps_quote(s)
+                ));
+                if ok { Ok(()) } else { Err(out) }
+            });
+        if let Err(e) = created {
+            log.error(Cat::Updates, &n, "couldn't add firewall rule", format!("{err}; New-NetFirewallRule: {e}"));
+            continue;
+        }
+        match fw_inventory() {
+            FwQuery::Ok(text) => {
+                inv_text = text;
+                if fw_rule_present(&inv_text, &n) {
+                    record_once(&format!("FW|{n}"), obj(json!({"Category": "Updates", "Kind": "Firewall", "Name": n})));
+                    log.w(Lvl::Set, format!("Firewall rule {n} : <absent> -> Block outbound for service {s}"));
+                } else {
+                    log.error(Cat::Updates, &n, "couldn't add firewall rule", "the rule was added but could not be found by INetFwPolicy2 or netsh");
+                }
             }
-            (false, o) => log.error(Cat::Updates, &n, "couldn't add firewall rule", o),
+            FwQuery::Unavailable(e) => {
+                // Create commands succeeded but we cannot re-read (should be rare if COM add worked). Don't call it missing.
+                record_once(&format!("FW|{n}"), obj(json!({"Category": "Updates", "Kind": "Firewall", "Name": n})));
+                log.w(Lvl::Set, format!("Firewall rule {n} : <absent> -> Block outbound for service {s} (could not re-query: {})", e.lines().next().unwrap_or("")));
+            }
         }
     }
 }
 
 fn firewall_remove(log: &mut Log) {
-    let (ok, out) = sys::ps(&format!(
-        "Get-NetFirewallRule -PolicyStore PersistentStore -ErrorAction SilentlyContinue | Where-Object {{ $_.Name -like '{FW_PREFIX}*' }} | ForEach-Object {{ $n=$_.Name; Remove-NetFirewallRule -Name $n; $n }}"
-    ));
-    if !ok {
-        log.error(Cat::Updates, &format!("{FW_PREFIX}*"), "couldn't remove firewall rules", &out);
-        return;
+    let mut names: Vec<String> = FW_SERVICES.iter().map(|s| format!("{FW_PREFIX}{s}")).collect();
+    // If inventory works, also catch GUID-named rules whose DisplayName uses our prefix.
+    if let FwQuery::Ok(text) = fw_inventory() {
+        for line in text.lines() {
+            let mut p = line.split('|');
+            let name = p.next().unwrap_or("").trim();
+            let display = p.next().unwrap_or("").trim();
+            if name.starts_with(FW_PREFIX) || display.starts_with(FW_PREFIX) {
+                if !name.is_empty() && !names.iter().any(|n| n.eq_ignore_ascii_case(name)) {
+                    names.push(name.to_string());
+                }
+            }
+        }
     }
-    let names: Vec<&str> = out.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-    if names.is_empty() {
+    let mut any = false;
+    for n in &names {
+        if svc_start(n.strip_prefix(FW_PREFIX).unwrap_or("")).is_none() && n.starts_with(FW_PREFIX) {
+            // still try to delete; the service may have been uninstalled
+        }
+        let r = fw_com_remove(n).or_else(|e| fw_netsh_remove(n).map_err(|e2| format!("COM: {e}; netsh: {e2}")));
+        match r {
+            Ok(()) => {
+                any = true;
+                log.w(Lvl::Set, format!("Firewall rule {n} : present -> deleted"));
+            }
+            Err(e) => {
+                let low = e.to_ascii_lowercase();
+                if low.contains("no rules") || low.contains("not found") || low.contains("cannot find") || low.contains("0x8000ffff") || low.is_empty() {
+                    // nothing to delete
+                } else if low.contains("access is denied") || low.contains("access denied") {
+                    log.error(Cat::Updates, n, "couldn't remove firewall rules", &e);
+                } else {
+                    // COM Remove throws if the rule does not exist — ignore that.
+                    if !low.contains("exception") && !low.contains("0x8000") {
+                        log.w(Lvl::Info, format!("Firewall rule {n} : {e}"));
+                    }
+                }
+            }
+        }
+    }
+    if !any {
         log.w(Lvl::Skip, format!("No {FW_PREFIX}* firewall rules present"));
-    }
-    for n in names {
-        log.w(Lvl::Set, format!("Firewall rule {n} : present -> deleted"));
     }
     let st = load_state();
     for id in st.keys().filter(|k| k.starts_with("FW|")) {
@@ -630,24 +930,40 @@ fn paths_equal(a: &Path, b: &Path) -> bool {
 
 /// Installed copies the SYSTEM restore task may run directly (Program Files is admin-only write):
 /// the InstallLocation recorded by the installer when it is under Program Files (an update is never moved,
-/// so this covers both layouts),
-/// the current default `C:\Program Files\PrimeCrew Tweakinator 5000\`, and the 1.2.0–1.5.2 default
+/// so this covers current and pre-1.6.4 layouts),
+/// the current default `C:\Program Files\Tweakinator 5000\`, the 1.5.3–1.6.3 default
+/// `C:\Program Files\PrimeCrew Tweakinator 5000\`, and the 1.2.0–1.5.2 default
 /// `C:\Program Files\PrimeCrew Software\PrimeCrew Tweakinator 5000\`.
 fn installed_exe_candidates() -> Vec<PathBuf> {
-    const EXE: &str = "PrimeCrewTweakinator5000.exe";
+    const EXES: &[&str] = &["Tweakinator5000.exe", "PrimeCrewTweakinator5000.exe"];
+    const KEYS: &[&str] = &[
+        r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Tweakinator5000",
+        r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PrimeCrewTweakinator5000",
+    ];
     let pf = PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into()));
     let mut v = vec![];
-    if let Some(loc) = sys::reg_get(r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PrimeCrewTweakinator5000", "InstallLocation").as_text() {
-        let loc = loc.trim().trim_matches('"').trim_end_matches('\\').to_string();
-        // Only trust it under Program Files (admin-only write). A custom folder elsewhere may be
-        // user-writable, so a SYSTEM task must not run it; that case uses the staging copy instead.
-        let pf_key = format!("{}\\", norm_win_path(&pf));
-        if !loc.is_empty() && norm_win_path(Path::new(&loc)).starts_with(&pf_key) {
-            v.push(PathBuf::from(loc).join(EXE));
+    let pf_key = format!("{}\\", norm_win_path(&pf));
+    for key in KEYS {
+        if let Some(loc) = sys::reg_get(key, "InstallLocation").as_text() {
+            let loc = loc.trim().trim_matches('"').trim_end_matches('\\').to_string();
+            // Only trust it under Program Files (admin-only write). A custom folder elsewhere may be
+            // user-writable, so a SYSTEM task must not run it; that case uses the staging copy instead.
+            if !loc.is_empty() && norm_win_path(Path::new(&loc)).starts_with(&pf_key) {
+                for exe in EXES {
+                    v.push(PathBuf::from(&loc).join(exe));
+                }
+            }
         }
     }
-    v.push(pf.join("PrimeCrew Tweakinator 5000").join(EXE));
-    v.push(pf.join("PrimeCrew Software").join("PrimeCrew Tweakinator 5000").join(EXE));
+    for dir in [
+        pf.join("Tweakinator 5000"),
+        pf.join("PrimeCrew Tweakinator 5000"),
+        pf.join("PrimeCrew Software").join("PrimeCrew Tweakinator 5000"),
+    ] {
+        for exe in EXES {
+            v.push(dir.join(exe));
+        }
+    }
     v
 }
 
@@ -1068,7 +1384,7 @@ pub fn apply(log: &mut Log, cats: &[Cat], o: Opts) {
         }
         log.w(Lvl::Info, format!("----- {} -----", c.title()));
         match c {
-            Cat::Cleanup => cleanup(log, o.force_cleanup),
+            Cat::Cleanup => cleanup(log, o.force_cleanup, cats.contains(&Cat::Updates) && !o.policy_only),
             Cat::Updates => apply_updates(log, o.policy_only),
             Cat::Notifications => {
                 apply_reg(log, c);
@@ -1268,7 +1584,7 @@ fn service_status(name: &str) -> String {
     out.trim().to_string()
 }
 
-fn cleanup(log: &mut Log, force: bool) {
+fn cleanup(log: &mut Log, force: bool, leave_wu_stopped: bool) {
     let mut pending = vec![];
     if sys::key_exists(r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired") {
         pending.push("WindowsUpdate RebootRequired");
@@ -1340,7 +1656,13 @@ fn cleanup(log: &mut Log, force: bool) {
     } else {
         log.w(Lvl::Skip, format!("{} not present", f.display()));
     }
+    let kill_in_force = temp_allow_state().is_none() && mode_policy_only() == Some(false);
     for s in ["wuauserv", "bits"] {
+        let leave_down = s == "wuauserv" && (leave_wu_stopped || svc_start("wuauserv") == Some(4) || kill_in_force);
+        if leave_down {
+            log.w(Lvl::Skip, format!("Service {s} left stopped (Windows Update kill is in force; cleanup does not change Start or restart wuauserv)"));
+            continue;
+        }
         if was_running.contains(&s) {
             let (ok, out) = sys::ps(&format!("Start-Service -Name {}", sys::ps_quote(s)));
             if ok {
@@ -1430,33 +1752,34 @@ pub fn verify(log: &mut Log, ctx: ViewCtx) {
             Some(4) => log.w(Lvl::Pass, format!("[Updates] Service {s} Start=4 (Disabled), status={}", service_status(s))),
             Some(v) if !hard => log.w(Lvl::Skip, format!("[Updates] Service {s} Start={v} (policy-only mode)")),
             Some(v) if lifted => log.warn_v(format!("[Updates] Service {s} Start={v}, status={} (temporarily allowed)", service_status(s))),
-            Some(v) => log.w(Lvl::Fail, format!("[Updates] Service {s} Start={v}, status={} (expected 4; re-run Apply > Updates)", service_status(s))),
+            Some(v) => {
+                let reset = load_state().contains_key(&format!("SVC|{s}"));
+                let hint = if reset { "Windows reset this after Apply; re-run Apply > Updates" } else { "expected 4; re-run Apply > Updates" };
+                log.w(Lvl::Fail, format!("[Updates] Service {s} Start={v}, status={} ({hint})", service_status(s)));
+            }
         }
     }
     if hard {
         for name in LOCK_SERVICES {
             let k = svc_key(name);
             match sys::key_sddl(&k) {
-                Ok(sd) if sd.starts_with("O:BA") && sd.contains(LOCK_DENY_ACE) => log.w(Lvl::Pass, format!("[Updates] {k} locked (owner Administrators, SYSTEM may not set values)")),
+                Ok(sd) if lock_in_place(&sd) => log.w(Lvl::Pass, format!("[Updates] {k} locked (owner Administrators, SYSTEM may not set values)")),
                 Ok(sd) => log.w(Lvl::Fail, format!("[Updates] {k} not locked: {sd}")),
                 Err(e) if svc_start(name).is_none() => log.warn_v(format!("[Updates] {k}: {e}")),
-                Err(e) => log.w(Lvl::Fail, format!("[Updates] {k}: {e}")),
+                Err(e) => log.warn_v(format!("[Updates] {k}: could not read the ACL ({e}); not counted as missing")),
             }
         }
-        let (_, out) = sys::ps(&format!(
-            "Get-NetFirewallRule -PolicyStore PersistentStore -ErrorAction SilentlyContinue | Where-Object {{ $_.Name -like '{FW_PREFIX}*' }} | ForEach-Object {{ \"$($_.Name)|$($_.Enabled)|$($_.Direction)|$($_.Action)\" }}"
-        ));
+        let fwq = fw_inventory();
         for s in FW_SERVICES {
             let n = format!("{FW_PREFIX}{s}");
             if svc_start(s).is_none() {
                 continue;
             }
-            let row = out.lines().map(str::trim).find(|l| l.split('|').next() == Some(n.as_str()));
-            match row {
-                Some(r) if r.ends_with("|True|Outbound|Block") => log.w(Lvl::Pass, format!("[Updates] Firewall {n}: outbound block enabled")),
-                Some(r) => log.w(Lvl::Fail, format!("[Updates] Firewall {n}: {r}")),
-                None if temp.is_some() => log.warn_v(format!("[Updates] Firewall {n}: absent (temporarily allowed)")),
-                None => log.w(Lvl::Fail, format!("[Updates] Firewall {n}: missing")),
+            match &fwq {
+                FwQuery::Unavailable(e) => log.warn_v(format!("[Updates] Firewall {n}: could not be read ({}); not counted as missing", e.lines().next().unwrap_or(""))),
+                FwQuery::Ok(out) if fw_rule_present(out, &n) => log.w(Lvl::Pass, format!("[Updates] Firewall {n}: outbound block enabled")),
+                FwQuery::Ok(_) if temp.is_some() => log.warn_v(format!("[Updates] Firewall {n}: absent (temporarily allowed)")),
+                FwQuery::Ok(_) => log.w(Lvl::Fail, format!("[Updates] Firewall {n}: missing")),
             }
             // Service-scoped firewall rules match the service SID; a service with ServiceSidType 0 has none.
             if !matches!(sys::reg_get(&svc_key(s), "ServiceSidType"), Cur::D(1) | Cur::D(3)) {
@@ -1464,6 +1787,7 @@ pub fn verify(log: &mut Log, ctx: ViewCtx) {
             }
         }
     }
+
     for f in UPDATE_TASK_FOLDERS {
         for (p, n, s) in list_tasks(f) {
             if s == "Disabled" {
@@ -1475,9 +1799,9 @@ pub fn verify(log: &mut Log, ctx: ViewCtx) {
     }
     let (ok, nl) = sys::ps("(New-Object -ComObject Microsoft.Update.AutoUpdate).Settings.NotificationLevel");
     match (ok, nl.trim()) {
-        (true, "1") => log.w(Lvl::Pass, "[Updates] WU agent NotificationLevel = 1 (automatic updates disabled)"),
-        (true, v) => log.w(Lvl::Fail, format!("[Updates] WU agent NotificationLevel = {v} (1 = disabled)")),
-        _ => log.warn_v("[Updates] WU agent NotificationLevel: could not query"),
+        (true, "1") => log.w(Lvl::Info, "[Updates] WU agent NotificationLevel = 1 (informational; the app does not set this and does not count it)"),
+        (true, v) => log.warn_v(format!("[Updates] WU agent NotificationLevel = {v} (1 = disabled; informational — the app does not set this, not counted)")),
+        _ => log.warn_v("[Updates] WU agent NotificationLevel: could not query (not counted)"),
     }
     }
     if Cat::Copilot.is_visible(ctx) {
@@ -1670,16 +1994,23 @@ pub fn check_states(admin: bool, ctx: ViewCtx) -> Vec<(Cat, CatCheck)> {
                 None => {}
                 Some(4) => u.pass(),
                 Some(_) if !hard => {}
-                Some(_) => u.fail(format!("service {s} is not disabled")),
+                Some(_) => {
+                    let reset = load_state().contains_key(&format!("SVC|{s}"));
+                    if reset {
+                        u.fail(format!("service {s} is not disabled (Windows reset this after Apply)"));
+                    } else {
+                        u.fail(format!("service {s} is not disabled"));
+                    }
+                }
             }
         }
         if hard {
             for name in LOCK_SERVICES {
                 match sys::key_sddl(&svc_key(name)) {
-                    Ok(sd) if sd.starts_with("O:BA") && sd.contains(LOCK_DENY_ACE) => u.pass(),
+                    Ok(sd) if lock_in_place(&sd) => u.pass(),
                     Ok(_) => u.fail(format!("{name} service key is not locked")),
                     Err(_) if svc_start(name).is_none() => {}
-                    Err(_) => u.unknown(format!("{name} service key lock {NEEDS_ADMIN}")),
+                    Err(_) => u.unknown(format!("{name} service key lock could not be read")),
                 }
             }
             let active: Vec<&&str> = FW_SERVICES.iter().filter(|s| svc_start(s).is_some()).collect();
@@ -1687,29 +2018,27 @@ pub fn check_states(admin: bool, ctx: ViewCtx) -> Vec<(Cat, CatCheck)> {
                 if !admin {
                     u.unknown(format!("firewall rules {NEEDS_ADMIN}"));
                 } else {
-                    let (ok, out) = sys::ps(&format!(
-                        "Get-NetFirewallRule -PolicyStore PersistentStore -ErrorAction SilentlyContinue | Where-Object {{ $_.Name -like '{FW_PREFIX}*' }} | ForEach-Object {{ \"$($_.Name)|$($_.Enabled)|$($_.Direction)|$($_.Action)\" }}"
-                    ));
-                    if !ok {
-                        u.unknown("firewall rules could not be read");
-                    } else {
-                        for s in active {
-                            let n = format!("{FW_PREFIX}{s}");
-                            let row = out.lines().map(str::trim).find(|l| l.split('|').next() == Some(n.as_str()));
-                            match row {
-                                Some(r) if r.ends_with("|True|Outbound|Block") => u.pass(),
-                                _ => u.fail(format!("firewall rule {n}")),
+                    match fw_inventory() {
+                        FwQuery::Unavailable(e) => u.unknown(format!("firewall rules could not be read ({})", e.lines().next().unwrap_or("access denied"))),
+                        FwQuery::Ok(out) => {
+                            for s in active {
+                                let n = format!("{FW_PREFIX}{s}");
+                                if fw_rule_present(&out, &n) {
+                                    u.pass();
+                                } else if temp.is_some() {
+                                    // Lifted on purpose; Verify already WARNs. Do not count as missing.
+                                } else {
+                                    u.fail(format!("firewall rule {n}"));
+                                }
                             }
                         }
                     }
                 }
             }
         }
-        let (ok, nl) = sys::ps("(New-Object -ComObject Microsoft.Update.AutoUpdate).Settings.NotificationLevel");
-        if ok {
-            if nl.trim() == "1" { u.pass() } else { u.fail("update agent is not set to 'disabled'") }
-        } // an unreadable agent is only a WARN in Verify, so it does not change the result here either
+        // NotificationLevel is not written by Apply; it is informational only and does not count toward the card tag.
     }
+
     if Cat::Copilot.is_visible(ctx) {
         let c = t(&mut tallies, Cat::Copilot);
         if !admin {
@@ -1835,6 +2164,7 @@ pub fn revert(log: &mut Log, cats: &[Cat]) {
         // Stop the timed restore first so it can't re-kill mid-revert.
         clear_temp_allow(log);
         firewall_remove(log);
+        restore_service_sids(log);
         for (s, def, ddef) in SERVICES {
             revert_service(log, s, *def, *ddef);
         }

@@ -60,7 +60,7 @@ fn q(s: &str) -> String {
 
 pub fn generate(cats: &[Cat], o: Opts) -> String {
     let mut s = String::new();
-    s.push_str("# PrimeCrew Tweakinator 5000 - generated PowerShell (Windows PowerShell 5.1). Paste into an ELEVATED PowerShell window.\n");
+    s.push_str("# Tweakinator 5000 - generated PowerShell (Windows PowerShell 5.1). Paste into an ELEVATED PowerShell window.\n");
     s.push_str(&format!("# {SECURITY_NOTE}\n"));
     s.push_str("# This pasted version does not record originals; use the app or Revert-Tweaks.ps1 (exported kit) to undo.\n");
     s.push_str("& {\n");
@@ -78,6 +78,14 @@ function Disable-Svc([string]$n){ $k="HKLM:\SYSTEM\CurrentControlSet\Services\$n
         }
         s.push_str(&format!("\n# ---- {} ----\n", c.title()));
         if c == Cat::Cleanup {
+            let leave_wu = cats.contains(&Cat::Updates) && !o.policy_only;
+            let restart = if leave_wu {
+                r#"  foreach ($n in $run) { if ($n -eq 'wuauserv') { Write-Host '[SKIP] Service wuauserv left stopped (Windows Update kill is in the same paste; cleanup does not change Start)'; continue }; Start-Service $n }
+"#
+            } else {
+                r#"  foreach ($n in $run) { Start-Service $n }
+"#
+            };
             s.push_str(r#"$sd = Join-Path $env:WINDIR 'SoftwareDistribution'
 $busy = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or ((Get-Service TrustedInstaller).Status -eq 'Running')
 if ($busy) { Write-Warning 'Reboot pending / servicing in progress - cleanup skipped.' } else {
@@ -85,9 +93,9 @@ if ($busy) { Write-Warning 'Reboot pending / servicing in progress - cleanup ski
   Stop-Service wuauserv,bits -Force
   foreach ($d in 'Download','PostRebootEventCache.V2') { $p = Join-Path $sd $d; if (Test-Path $p) { Get-ChildItem -LiteralPath $p -Force | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue; Write-Host "[SET] $p\* deleted" } }
   $f = Join-Path $sd 'ReportingEvents.log'; if (Test-Path $f) { Remove-Item -LiteralPath $f -Force; Write-Host "[SET] $f deleted" }
-  foreach ($n in $run) { Start-Service $n }
-}
 "#);
+            s.push_str(restart);
+            s.push_str("}\n");
             continue;
         }
         for it in REG.iter().filter(|i| i.cat == c && !(o.policy_only && i.level == Level::Hard)) {
@@ -117,9 +125,13 @@ if ($busy) { Write-Warning 'Reboot pending / servicing in progress - cleanup ski
                 }
                 for n in FW_SERVICES {
                     let r = format!("{FW_PREFIX}{n}");
-                    s.push_str(&format!("if ((Get-Service -Name {sv} -ErrorAction SilentlyContinue) -and -not (Get-NetFirewallRule -Name {r} -ErrorAction SilentlyContinue)) {{ New-NetFirewallRule -Name {r} -DisplayName {r} -Group 'Win10Tweaks' -Direction Outbound -Action Block -Profile Any -Service {sv} | Out-Null; Write-Host \"[SET] Firewall {r} created\" }}\n", r = q(&r), sv = q(n)));
+                    s.push_str(&format!(
+                        "$sv={sv}; $rn={r}; if(Get-Service -Name $sv -ErrorAction SilentlyContinue){{ $st=(Get-ItemProperty ('HKLM:\\SYSTEM\\CurrentControlSet\\Services\\'+$sv) -Name ServiceSidType -ErrorAction SilentlyContinue).ServiceSidType; if($st -ne 1 -and $st -ne 3){{ New-ItemProperty -Path ('HKLM:\\SYSTEM\\CurrentControlSet\\Services\\'+$sv) -Name ServiceSidType -PropertyType DWord -Value 1 -Force | Out-Null }}; $ok=$false; try {{ $r=(New-Object -ComObject HNetCfg.FwPolicy2).Rules.Item($rn); if($r -and $r.Enabled -and [int]$r.Direction -eq 2 -and [int]$r.Action -eq 0){{ $ok=$true }} }} catch {{}}; if(-not $ok){{ $ns = netsh advfirewall firewall show rule \"name=$rn\" verbose 2>&1 | Out-String; if($LASTEXITCODE -eq 0 -and $ns -match [regex]::Escape($rn)){{ $ok=$true }} }}; if($ok){{ Write-Host \"[SKIP] Firewall $rn already present\" }} else {{ $added=$false; try {{ $fw=New-Object -ComObject HNetCfg.FwPolicy2; $rule=New-Object -ComObject HNetCfg.FwRule; $rule.Name=$rn; $rule.DisplayName=$rn; $rule.Grouping='Win10Tweaks'; $rule.Direction=2; $rule.Action=0; $rule.Enabled=$true; $rule.Profiles=2147483647; $rule.ServiceName=$sv; $fw.Rules.Add($rule) | Out-Null; $added=$true }} catch {{}}; if(-not $added){{ $null = netsh advfirewall firewall add rule \"name=$rn\" dir=out action=block profile=any \"service=$sv\" enable=yes 2>&1; if($LASTEXITCODE -eq 0){{ $added=$true }} }}; if(-not $added){{ try {{ New-NetFirewallRule -Name $rn -DisplayName $rn -Group 'Win10Tweaks' -Direction Outbound -Action Block -Profile Any -Service $sv -PolicyStore PersistentStore -ErrorAction Stop | Out-Null; $added=$true }} catch {{ Write-Host \"[ERROR] Firewall $rn: $($_.Exception.Message)\" }} }}; if($added){{ Write-Host \"[SET] Firewall $rn created\" }} }} }}\n",
+                        r = q(&r),
+                        sv = q(n),
+                    ));
                 }
-                s.push_str("# NOTE: this pasted version does NOT take over the WaaSMedicSvc registry key or run tasks as SYSTEM; use the app or the exported kit (Disable-AutomaticUpdates.ps1) for the forced kill + revertable ACL.\n");
+                s.push_str("# NOTE: this pasted version does NOT lock the WaaSMedicSvc or wuauserv registry keys or run tasks as SYSTEM; use the app or the exported kit (Disable-AutomaticUpdates.ps1) for the forced kill + revertable ACL. Firewall rules are added via COM, then netsh.\n");
             }
             Cat::Notifications => s.push_str("Disable-Tasks '\\Microsoft\\Windows\\UpdateOrchestrator\\' 'USO_UxBroker'\n"),
             Cat::Copilot => {

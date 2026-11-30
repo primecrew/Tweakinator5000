@@ -1,14 +1,15 @@
 [package]
 name = "win10_tweaks"
-version = "1.6.3"
+version = "1.6.4"
 authors = ["PrimeCrew Software"]
 edition = "2021"
-description = "PrimeCrew Tweakinator 5000 - portable Windows 10 and Windows 11 tweak toolkit (updates, Win11 pin, desktop, Copilot, Spotlight, Start search, setup prompts, God Mode, cleanup, OneDrive wizard, desktop layouts, icon cache quick fix)"
+description = "Tweakinator 5000 - portable Windows 10 and Windows 11 tweak toolkit (updates, Win11 pin, desktop, Copilot, Spotlight, Start search, setup prompts, God Mode, cleanup, OneDrive wizard, desktop layouts, icon cache quick fix)"
 license = "GPL-3.0-or-later"
+repository = "https://github.com/primecrew/Tweakinator5000"
 build = "build.rs"
 
 [[bin]]
-name = "PrimeCrewTweakinator5000"
+name = "Tweakinator5000"
 path = "src/main.rs"
 
 [dependencies]

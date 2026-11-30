@@ -51,23 +51,29 @@ foreach ($svc in Get-TweakServiceManifest) {
     if ($i.Start -eq 4) { Add-Result 'Updates' "Service $($svc.Name)" 'PASS' "Start=4 (Disabled), status=$st" }
     elseif (-not $hard) { Add-Result 'Updates' "Service $($svc.Name)" 'SKIP' "Start=$($i.Start) (-PolicyOnly)" }
     elseif ($temp -and $script:TempLiftSvc -contains $svc.Name) { Add-Result 'Updates' "Service $($svc.Name)" 'WARN' "Start=$($i.Start), status=$st (temporarily allowed)" }
-    else { Add-Result 'Updates' "Service $($svc.Name)" 'FAIL' "Start=$($i.Start), status=$st (expected 4; re-run Disable-AutomaticUpdates.ps1)" }
+    else {
+        $reset = (Get-TweakState).ContainsKey("SVC|$($svc.Name)")
+        $hint = if ($reset) { 'Windows reset this after Apply; re-run Disable-AutomaticUpdates.ps1' } else { 'expected 4; re-run Disable-AutomaticUpdates.ps1' }
+        Add-Result 'Updates' "Service $($svc.Name)" 'FAIL' "Start=$($i.Start), status=$st ($hint)"
+    }
 }
 if ($hard) {
     foreach ($n in $script:LockServices) {
         try {
             $sd = Get-TweakKeySddl -SubKey "SYSTEM\CurrentControlSet\Services\$n"
-            if ($sd.StartsWith('O:BA') -and $sd.Contains($script:LockDenyAce)) { Add-Result 'Updates' "Key Services\$n" 'PASS' 'locked (owner Administrators, SYSTEM may not set values)' }
+            if (Test-TweakLockSddl -Sddl $sd) { Add-Result 'Updates' "Key Services\$n" 'PASS' 'locked (owner Administrators, SYSTEM may not set values)' }
             else { Add-Result 'Updates' "Key Services\$n" 'FAIL' "not locked: $sd" }
-        } catch { Add-Result 'Updates' "Key Services\$n" 'WARN' $_.Exception.Message }
+        } catch { Add-Result 'Updates' "Key Services\$n" 'WARN' "could not read the ACL ($($_.Exception.Message)); not counted as missing" }
     }
-    $fw = @(Get-NetFirewallRule -PolicyStore PersistentStore -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "$($script:FwPrefix)*" })
+    $fwDenied = $null
     foreach ($s in $script:FwServices) {
         if (-not (Get-Service -Name $s -ErrorAction SilentlyContinue)) { continue }
-        $n = "$($script:FwPrefix)$s"; $r = $fw | Where-Object { $_.Name -eq $n }
-        if ($r -and "$($r.Enabled)" -eq 'True' -and "$($r.Direction)" -eq 'Outbound' -and "$($r.Action)" -eq 'Block') { Add-Result 'Updates' "Firewall $n" 'PASS' 'outbound block enabled' }
+        $n = "$($script:FwPrefix)$s"
+        try { $r = Get-TweakFwRule -Name $n } catch { $fwDenied = $_.Exception.Message; $r = $null }
+        if ($fwDenied -and -not $r) { Add-Result 'Updates' "Firewall $n" 'WARN' "could not be read ($fwDenied); not counted as missing" }
+        elseif (Test-TweakFwRuleOk $r) { Add-Result 'Updates' "Firewall $n" 'PASS' "outbound block enabled ($($r.Source))" }
         elseif (-not $r -and $temp) { Add-Result 'Updates' "Firewall $n" 'WARN' 'absent (temporarily allowed)' }
-        else { Add-Result 'Updates' "Firewall $n" 'FAIL' $(if ($r) { "$($r.Enabled)/$($r.Direction)/$($r.Action)" } else { 'missing' }) }
+        else { Add-Result 'Updates' "Firewall $n" 'FAIL' $(if ($r) { "Enabled=$($r.Enabled) Direction=$($r.Direction) Action=$($r.Action)" } else { 'missing' }) }
         $sid = (Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$s" -Name ServiceSidType -ErrorAction SilentlyContinue).ServiceSidType
         if ($sid -ne 1 -and $sid -ne 3) { Add-Result 'Updates' "Firewall $n" 'WARN' "$s has no service SID (ServiceSidType=$sid); the service-scoped rule may not match" }
     }
@@ -85,8 +91,8 @@ foreach ($f in $script:UpdateTaskFolders) {
 # WU agent view
 try {
     $au = (New-Object -ComObject Microsoft.Update.AutoUpdate).Settings
-    if ($au.NotificationLevel -eq 1) { Add-Result 'Updates' 'WU agent NotificationLevel' 'PASS' '1 = automatic updates disabled' }
-    else { Add-Result 'Updates' 'WU agent NotificationLevel' 'FAIL' "$($au.NotificationLevel) (1 = disabled)" }
+    if ($au.NotificationLevel -eq 1) { Add-Result 'Updates' 'WU agent NotificationLevel' 'WARN' '1 = automatic updates disabled (informational; the app does not set this)' }
+    else { Add-Result 'Updates' 'WU agent NotificationLevel' 'WARN' "$($au.NotificationLevel) (informational; 1 = disabled; the app does not set this)" }
 } catch { Add-Result 'Updates' 'WU agent NotificationLevel' 'WARN' "could not query ($($_.Exception.Message))" }
 
 # Copilot

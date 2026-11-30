@@ -20,10 +20,14 @@
     Tasks    : every task in \Microsoft\Windows\WaaSMedic\, \UpdateOrchestrator\, \WindowsUpdate\ disabled; protected ones are
                disabled once as SYSTEM through a throw-away scheduled task (no task-file or ACL changes).
     Services : WaaSMedicSvc, uhssvc (if installed), UsoSvc, wuauserv -> Start=4, stopped.
-               WaaSMedicSvc: its REGISTRY KEY (HKLM\SYSTEM\CurrentControlSet\Services\WaaSMedicSvc, never the binary) is taken
-               over: owner -> Administrators, Administrators FullControl, SYSTEM denied "Set Value" on that key only, so Medic /
-               servicing can't write Start back. Original owner + SDDL saved in state.json; Revert-Tweaks.ps1 -Updates restores them.
-    Firewall : outbound Block rules Win10Tweaks-NoWU-<service> for wuauserv, UsoSvc, WaaSMedicSvc, uhssvc.
+               WaaSMedicSvc and wuauserv: their REGISTRY KEYS (HKLM\SYSTEM\CurrentControlSet\Services\<name>, never the binary)
+               are taken over: owner -> Administrators, Administrators FullControl, SYSTEM denied "Set Value" on that key only,
+               so Medic / servicing can't write Start back. Windows may render the deny ACE as (D;;DC;;;SY) (DC = KEY_SET_VALUE).
+               The lock is idempotent (existing lock is skipped; a locked SDDL is never recorded as the original). If the recorded
+               original is already the lock, Revert-Tweaks.ps1 restores a stock SYSTEM-owned service-key ACL instead. Original
+               owner + SDDL saved in state.json the first time only; Revert-Tweaks.ps1 -Updates restores them.
+    Firewall : outbound Block rules Win10Tweaks-NoWU-<service> for wuauserv, UsoSvc, WaaSMedicSvc, uhssvc. Rules are created and
+               checked via INetFwPolicy2 (COM), falling back to netsh. An access-denied query is treated as unknown, never missing.
 
   TRADE-OFFS (read before running):
     * With wuauserv disabled, NO updates install: not cumulative updates, not consumer ESU security
