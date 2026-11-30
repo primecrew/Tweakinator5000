@@ -2,6 +2,11 @@
 
 User-facing history for PrimeCrew Tweakinator 5000.
 
+## 1.6.3
+
+- Help: the topic list and the article have an inner margin (~14 px) so text stays clear of the divider between them, and wrapped text stays clear of the scrollbar. Embedded screenshots sit in a padded frame, with space above and below each image and its caption, so body text does not run into them.
+- The same kind of inset is applied so wrapped text in the main window's right-hand pane, the log, and the Apply confirm, result summary, app-update notes, and OneDrive wizard windows stays clear of scrollbars. The log panel's inner margin matches the 12 px used on cards. Left-hand topic cards already had that inner margin, so their width was left alone.
+
 ## 1.6.2
 
 - Desktop icon layout: Help and the README now explain that Windows only writes icon positions to `HKCU\Software\Microsoft\Windows\Shell\Bags\1\Desktop` at certain moments (when Explorer refreshes or closes). If you just moved icons, press F5 on the desktop (or right-click the desktop and choose Refresh) before you click Save, so the snapshot has the newest positions.

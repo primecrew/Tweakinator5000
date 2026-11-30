@@ -6,12 +6,12 @@ PrimeCrew Tweakinator 5000 is a small Windows 10 and Windows 11 utility from **P
 
 ## Download
 
-Get the latest files from the **[Releases page](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/latest)** (no GitHub account needed). The current release is **v1.6.2**.
+Get the latest files from the **[Releases page](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/latest)** (no GitHub account needed). The current release is **v1.6.3**.
 
-- **Installer version (recommended)** — [PrimeCrewTweakinator5000-v1.6.2-setup.exe](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/download/v1.6.2/PrimeCrewTweakinator5000-v1.6.2-setup.exe)  
+- **Installer version (recommended)** — [PrimeCrewTweakinator5000-v1.6.3-setup.exe](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/download/v1.6.3/PrimeCrewTweakinator5000-v1.6.3-setup.exe)  
   A normal setup. It adds a Start menu entry under PrimeCrew Software and appears in Add/Remove Programs.
 
-- **Portable version (no install) — [PrimeCrewTweakinator5000-v1.6.2-win64.zip](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/download/v1.6.2/PrimeCrewTweakinator5000-v1.6.2-win64.zip)**  
+- **Portable version (no install) — [PrimeCrewTweakinator5000-v1.6.3-win64.zip](https://github.com/primecrew/PrimeCrewTweakinator5000/releases/download/v1.6.3/PrimeCrewTweakinator5000-v1.6.3-win64.zip)**  
   Unzip anywhere, run `PrimeCrewTweakinator5000.exe`. Nothing gets installed, and you can run it from a USB stick.
 
 Each release also includes a `SHA256SUMS.txt` of the setup and the zip, which the in-app updater checks before installing an update.
@@ -312,8 +312,8 @@ Output: `app/target/x86_64-pc-windows-gnullvm/release/PrimeCrewTweakinator5000.e
 Release artifacts:
 
 ```
-PrimeCrewTweakinator5000-v1.6.2-setup.exe
-PrimeCrewTweakinator5000-v1.6.2-win64.zip
+PrimeCrewTweakinator5000-v1.6.3-setup.exe
+PrimeCrewTweakinator5000-v1.6.3-win64.zip
 SHA256SUMS.txt
   PrimeCrewTweakinator5000/PrimeCrewTweakinator5000.exe
   PrimeCrewTweakinator5000/README.md

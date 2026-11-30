@@ -295,16 +295,25 @@ pub fn show_window(ctx: &egui::Context, open: &mut bool, selected: &mut &'static
         .min_width(560.0)
         .min_height(360.0)
         .show(ctx, |ui| {
-            // SidePanel + CentralPanel inside a Window lets CentralPanel fill the viewport
-            // instead of the window, so the article is laid out in the remaining space here.
+            // SidePanel + remaining pane inside a Window, so the article fills the leftover space.
+            // Both sides get an inner margin so topic labels and body text stay clear of the divider.
             egui::SidePanel::left("help-topics")
                 .resizable(true)
-                .default_width(240.0)
-                .min_width(160.0)
+                .default_width(268.0)
+                .min_width(180.0)
+                .frame(
+                    egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin {
+                        left: 14,
+                        right: 14,
+                        top: 8,
+                        bottom: 8,
+                    }),
+                )
                 .show_inside(ui, |ui| {
                     ui.label(RichText::new("Topics").strong());
                     ui.add_space(4.0);
                     egui::ScrollArea::vertical().id_salt("help-topic-list").auto_shrink([false, false]).show(ui, |ui| {
+                        theme::scroll_inset(ui);
                         for t in TOPICS {
                             if ui.selectable_label(*selected == t.id, t.title).clicked() {
                                 *selected = t.id;
@@ -313,15 +322,18 @@ pub fn show_window(ctx: &egui::Context, open: &mut bool, selected: &mut &'static
                     });
                 });
             let t = topic(selected);
-            ui.vertical(|ui| {
-                ui.label(RichText::new(t.title).heading().strong());
-                ui.add_space(4.0);
-                ui.separator();
-                ui.add_space(6.0);
-                egui::ScrollArea::vertical().id_salt("help-body").auto_shrink([false, false]).show(ui, |ui| {
-                    show_article(ui, t.id);
+            egui::Frame::new()
+                .inner_margin(egui::Margin { left: 14, right: 16, top: 0, bottom: 8 })
+                .show(ui, |ui| {
+                    ui.label(RichText::new(t.title).heading().strong());
+                    ui.add_space(4.0);
+                    ui.separator();
+                    ui.add_space(8.0);
+                    egui::ScrollArea::vertical().id_salt("help-body").auto_shrink([false, false]).show(ui, |ui| {
+                        theme::scroll_inset(ui);
+                        show_article(ui, t.id);
+                    });
                 });
-            });
         });
     if !stay {
         *open = false;
@@ -692,7 +704,6 @@ fn show_article(ui: &mut egui::Ui, id: &str) {
                 help_png(ui, pic);
             }
             rest = after[end + 1..].trim_start();
-            ui.add_space(8.0);
         } else {
             break;
         }
@@ -704,20 +715,28 @@ fn show_article(ui: &mut egui::Ui, id: &str) {
 
 fn help_png(ui: &mut egui::Ui, pic: &HelpPic) {
     let k = theme::t();
-    ui.add_space(12.0);
+    ui.add_space(14.0);
     ui.add(egui::Label::new(RichText::new(pic.caption).small().color(k.muted)).wrap());
-    ui.add_space(4.0);
-    match load_help_png(ui.ctx(), pic.id, pic.png) {
-        Ok(tex) => {
-            let size = tex.size_vec2();
-            let max_w = (ui.available_width() - 8.0).clamp(160.0, 560.0);
-            let scale = (max_w / size.x).min(1.0);
-            ui.add(egui::Image::new(&tex).fit_to_exact_size(egui::vec2(size.x * scale, size.y * scale)));
-        }
-        Err(e) => {
-            ui.label(RichText::new(format!("(Help image could not be shown: {e})")).small().color(k.muted));
-        }
-    }
+    ui.add_space(8.0);
+    egui::Frame::new()
+        .fill(k.card_fill)
+        .stroke(egui::Stroke::new(if k.high_contrast { 1.5_f32 } else { 1.0_f32 }, k.card_stroke))
+        .corner_radius(egui::CornerRadius::same(8))
+        .inner_margin(egui::Margin::same(12))
+        .show(ui, |ui| {
+            match load_help_png(ui.ctx(), pic.id, pic.png) {
+                Ok(tex) => {
+                    let size = tex.size_vec2();
+                    let max_w = (ui.available_width() - 4.0).clamp(160.0, 560.0);
+                    let scale = (max_w / size.x).min(1.0);
+                    ui.add(egui::Image::new(&tex).fit_to_exact_size(egui::vec2(size.x * scale, size.y * scale)));
+                }
+                Err(e) => {
+                    ui.label(RichText::new(format!("(Help image could not be shown: {e})")).small().color(k.muted));
+                }
+            }
+        });
+    ui.add_space(14.0);
 }
 
 fn load_help_png(ctx: &egui::Context, id: &'static str, png: &'static [u8]) -> Result<egui::TextureHandle, String> {

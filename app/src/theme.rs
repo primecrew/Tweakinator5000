@@ -466,6 +466,13 @@ pub fn focus_ring(ctx: &egui::Context) {
 }
 
 // ---------------- building blocks ----------------
+
+/// Limit wrap width so text stays ~12 px clear of a vertical scrollbar.
+pub fn scroll_inset(ui: &mut egui::Ui) {
+    let w = (ui.available_width() - 12.0).max(160.0);
+    ui.set_max_width(w);
+}
+
 pub fn card<R>(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let k = t();
     egui::Frame::new()

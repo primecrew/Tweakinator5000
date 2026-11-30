@@ -122,6 +122,7 @@ impl App {
             .default_height(600.0)
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                theme::scroll_inset(ui);
                     self.od_header(ui);
                     match self.od_step {
                         Step::Welcome => self.od_welcome(ui),
@@ -629,6 +630,7 @@ impl App {
                 }
                 theme::card(ui, "", |ui| {
                     egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                    theme::scroll_inset(ui);
                         for l in &lines {
                             ui.add(egui::Label::new(if expert { RichText::new(format!("• {l}")).monospace() } else { RichText::new(format!("• {l}")) }).wrap());
                         }

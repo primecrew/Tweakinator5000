@@ -1333,6 +1333,7 @@ At line:1 char:1",
                         ui.add_space(6.0);
                         ui.label(RichText::new("What went wrong").strong());
                         egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+                            theme::scroll_inset(ui);
                             for (i, p) in sum.problems.iter().enumerate() {
                                 ui.add(egui::Label::new(RichText::new(format!("• {}", p.plain)).color(k.err)).wrap());
                                 if !p.tech.is_empty() && p.tech != p.plain {
@@ -1570,6 +1571,7 @@ At line:1 char:1",
                         ui.add(egui::Label::new(RichText::new(format!("Version {tag} is available (you have {}).", update::CURRENT_VERSION)).strong()).wrap());
                         if !body.is_empty() {
                             egui::ScrollArea::vertical().max_height(120.0).show(ui, |ui| {
+                                theme::scroll_inset(ui);
                                 ui.add(egui::Label::new(RichText::new(&body).small().color(k.muted)).wrap());
                             });
                         }
@@ -1628,6 +1630,7 @@ At line:1 char:1",
                 .show(ctx, |ui| {
                     let mut ok = true;
                     egui::ScrollArea::vertical().max_height(520.0).show(ui, |ui| {
+                    theme::scroll_inset(ui);
                     if is_apply && !skipped.is_empty() {
                         let names = skipped.iter().map(|c| c.short()).collect::<Vec<_>>().join(", ");
                         ui.add(egui::Label::new(RichText::new(format!("✔ {} already applied, skipped: {names}. To apply one again anyway, tick it and use Apply selected.", skipped.len())).color(k.info)).wrap());
@@ -1652,6 +1655,7 @@ At line:1 char:1",
                     ui.label(if is_apply { "These changes will be made (each one is logged old → new):" } else { "These tweaks will be reverted to recorded originals (or Windows defaults):" });
                     theme::card(ui, "", |ui| {
                         egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                            theme::scroll_inset(ui);
                             for l in Self::describe(&cats, self.opts) {
                                 ui.add(egui::Label::new(RichText::new(l).monospace()).wrap());
                             }
@@ -1856,9 +1860,10 @@ At line:1 char:1",
                         .fill(k.log_fill)
                         .stroke(egui::Stroke::new(1.0_f32, k.card_stroke))
                         .corner_radius(egui::CornerRadius::same(6))
-                        .inner_margin(egui::Margin::same(8))
+                        .inner_margin(egui::Margin::same(12))
                         .show(ui, |ui| {
                             egui::ScrollArea::both().auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
+                                theme::scroll_inset(ui);
                                 for (l, s, d) in &self.log {
                                     ui.horizontal_wrapped(|ui| {
                                         ui.label(RichText::new(format!("[{:<5}] {}", l.tag(), s)).monospace().color(lvl_color(*l)));
@@ -2097,6 +2102,7 @@ At line:1 char:1",
 
             egui::CentralPanel::default().show(ctx, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
+                    theme::scroll_inset(ui);
                     ui.add_space(6.0);
                     let sel = self.selected();
                     theme::card(ui, "This PC (pre-flight, read-only)", |ui| {
