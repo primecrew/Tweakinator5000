@@ -2,6 +2,14 @@
 
 User-facing history for Tweakinator 5000 (published by PrimeCrew Software).
 
+## 1.6.5
+
+- New card on the Cleanup tab: **Clean browser cache**. It finds the browsers on this PC (Edge, Chrome, Chromium, Brave, Vivaldi, Opera, Opera GX, Yandex, Firefox, LibreWolf, Waterfox, Floorp, Zen, including Edge and Chrome Beta / Dev / Canary) and their profiles, and shows each cache's size. After a confirm, it empties only the cache folders (Cache, Code Cache, GPUCache, Service Worker CacheStorage, shader caches, Firefox cache2 / startupCache / thumbnails). Cookies, sign-ins, passwords, history, bookmarks, sessions, extensions, settings and site storage are never touched. Running browsers are skipped and files in use are left alone. The card measures again after cleaning. Logged like every other job.
+- Clean temp files: new **Delete all temp files** choice (no age limit) beside the default **Old leftovers only**. It still only touches the standard Windows temp folders (your `AppData\Local\Temp` and `C:\Windows\Temp`). User-made temp files anywhere else are never touched, and the card, confirm windows and Help now say so explicitly.
+- **Delete all temp files now…** deletes everything in those folders, skipping files in use. **Delete all at next restart…** registers a one-time SYSTEM startup task (`\Win10Tweaks\Win10Tweaks-BootTempClean`). It runs an admin-only copy of the app with `--boot-temp-clean` before you sign in, so tray apps such as Logitech Options+ have not grabbed their files yet, then removes itself. The folders are fixed when you schedule it and checked again at startup. The card shows the pending state with **Restart now…** (confirm, 20-second restart) and **Cancel startup cleanup…**, and the result after the restart.
+- Both temp modes keep a folder that an installer is set to resume from after a restart (`RunOnce`).
+- Help: new “Clean browser cache” topic; “Clean temp files” and “Logs and saved state” updated. README screenshots 27–32 added, and 07–09 retaken on the Cleanup tab (the screenshot pass had been capturing them on the Tools tab).
+
 ## 1.6.4
 
 - Rename: the user-facing app name is now **Tweakinator 5000** (window title, About, Help, README, Start menu shortcut under PrimeCrew Software). The publisher stays PrimeCrew Software. The exe is `Tweakinator5000.exe`; installer and zip names are `Tweakinator5000-v1.6.4-setup.exe` and `Tweakinator5000-v1.6.4-win64.zip`. The GitHub repo is `https://github.com/primecrew/Tweakinator5000`. Settings still live under `C:\ProgramData\Win10Tweaks`. An upgrade from 1.6.3 (or earlier) stays in the existing folder, removes `PrimeCrewTweakinator5000.exe` and old shortcuts, and migrates the Add/Remove Programs entry. v1.6.3 clients can still update: this release also publishes the same files under the old `PrimeCrewTweakinator5000-` asset names. A portable update from an older exe writes `Tweakinator5000.exe` and renames the old exe to `.old`.

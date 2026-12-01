@@ -44,6 +44,7 @@ pub const ID_OPTIONS: &str = "options";
 pub const ID_LOG_GUIDE: &str = "understanding-the-log";
 pub const ID_PREFLIGHT: &str = "preflight";
 pub const ID_TEMPCLEAN: &str = "clean-temp-files";
+pub const ID_BROWSERCACHE: &str = "clean-browser-cache";
 
 pub const ID_PINWIN11: &str = "tweak-pinwin11";
 pub const ID_EXCLUDEDRIVERS: &str = "tweak-excludedrivers";
@@ -171,6 +172,7 @@ const TOPICS: &[Topic] = &[
     Topic { id: ID_ACCOUNTNAGS, title: "Start account and backup nags", prose: ACCOUNTNAGS, cat: Some(Cat::AccountNags) },
     Topic { id: ID_RECALL, title: "Turn off Recall and Click to Do", prose: RECALL, cat: Some(Cat::Recall) },
     Topic { id: ID_TEMPCLEAN, title: "Clean temp files", prose: TEMPCLEAN, cat: None },
+    Topic { id: ID_BROWSERCACHE, title: "Clean browser cache", prose: BROWSERCACHE, cat: None },
     Topic { id: ID_ONEDRIVE, title: "OneDrive removal wizard", prose: ONEDRIVE, cat: Some(Cat::OneDrive) },
     Topic { id: ID_OD_CHECK, title: "OneDrive: check files", prose: OD_CHECK, cat: None },
     Topic { id: ID_OD_STOP, title: "OneDrive: stop sync", prose: OD_STOP, cat: None },
@@ -1259,6 +1261,28 @@ How it works
 4. If some files were in use, you can click Finish cleanup at next restart…. The app hands just those files to Windows' own delete-at-restart list. Windows deletes them very early in the next startup, before services and programs start and grab them again. Nothing happens until you restart.
 5. After the restart, the card shows how many of those files were cleared and how much space came back. Click Dismiss when you have read it.
 
+Only the standard Windows temp folders
+• This card only ever touches the standard Windows temp folders: your own AppData\\Local\\Temp (%TEMP%) and C:\\Windows\\Temp (plus, in Expert mode, other accounts' AppData\\Local\\Temp).
+• Temp files you made yourself anywhere else are never touched, in any mode: for example C:\\Temp, D:\\Scratch, a folder on your Desktop or in Documents, or a custom %TEMP% folder.
+
+Old leftovers only, or Delete all temp files
+• Old leftovers only (the default) leaves alone anything changed in the last 24 hours, so a half-finished install or update is not disturbed.
+• Delete all temp files deletes everything inside those same folders, whatever its age. Close any installer or update that is still running first. Nothing outside those folders is touched.
+• Delete all temp files now… works like Clean: files in use are skipped and counted, and you can finish them at the next restart.
+• Delete all at next restart… sets up a one-time startup cleanup (see below). This is the best way to clear files that tray apps such as Logitech Options+, Teams or Discord keep open while Windows is running.
+• Either way, a folder that an installer is set to resume from after a restart (listed in RunOnce) is kept.
+
+Delete all at next restart
+1. Pick Delete all temp files, then click Delete all at next restart…. The confirm window lists the exact folders. Tick “I understand deleted temp files cannot be restored” and click Schedule for next restart.
+2. The card then says “Delete all temp files is set for the next restart”, with Restart now… (asks first, restarts in 20 seconds; shutdown /a stops it) and Cancel startup cleanup….
+3. When Windows starts, before you sign in, a one-time task deletes everything inside those folders, then removes itself. Files still in use at that moment are skipped and counted.
+4. Open the app again: the card shows “Startup cleanup finished” with how much was freed. Click Dismiss.
+Technical details
+• The task is \\Win10Tweaks\\Win10Tweaks-BootTempClean. It runs as SYSTEM, once, at startup. It runs a copy of this app at C:\\Program Files\\Win10Tweaks\\Tweakinator5000-bootclean.exe (only administrators can change files there) with --boot-temp-clean and the folders.
+• Your own temp folder is worked out when you schedule it (SYSTEM has a different %TEMP%), and written into the task's command line. At startup each folder is checked again: it must be C:\\Windows\\Temp or the standard AppData\\Local\\Temp of a real account on this PC, or it is refused.
+• The record is C:\\ProgramData\\Win10Tweaks\\tempclean-boot.json (kept as tempclean-boot-last.json after Dismiss). The startup run writes its own log, GUI-TempBootClean-<date>-<time>.log, in the Logs folder.
+• After it runs, the task deletes itself, and the copied exe is removed at the following restart (or when you click Dismiss).
+
 What is cleaned
 • By default (Beginner and Expert mode): your own temp folder (%TMP% / %TEMP%, normally C:\\Users\\<you>\\AppData\\Local\\Temp) and the Windows temp folder, C:\\Windows\\Temp.
 • Your %TMP% / %TEMP% is cleaned only when it is the standard AppData\\Local\\Temp folder. If it points to a custom folder (for example D:\\Scratch or C:\\Temp), it is left alone and the card shows a “Not used” note.
@@ -1266,7 +1290,7 @@ What is cleaned
 
 Safety rules
 • Deleted temp files cannot be restored. They do not go to the Recycle Bin, and there is no Revert. The confirm window says so and needs a tick.
-• Files and folders changed in the last 24 hours are left alone, so a half-finished install or update is not disturbed. Expert mode can change this to 1 hour, 3 days, or 7 days.
+• With Old leftovers only, files and folders changed in the last 24 hours are left alone, so a half-finished install or update is not disturbed. Expert mode can change this to 1 hour, 3 days, or 7 days. Delete all temp files has no age limit.
 • Only files inside the temp folders are deleted. Shortcuts, symbolic links and junctions are never followed and never deleted, so nothing outside the temp folder can be reached.
 • A folder is only used if its name is Temp (or Tmp) and it is not the top of a drive, and your own temp folder only if it is the standard AppData\\Local\\Temp. Anything else gets a “Not used” note and is left alone.
 • The folder this app is running from is never touched (for example, if you opened the exe straight from a zip file).
@@ -1286,6 +1310,38 @@ In the log
 • In Beginner mode the names of files that were in use are written to the log file only. Expert mode also shows them on screen, with the Windows reason (for example, “sharing violation”).
 ";
 
+const BROWSERCACHE: &str = "\
+Clean browser cache finds the web browsers on this PC and frees disk space by deleting their cache: copies of web pages, images, scripts and graphics the browser saved so sites load faster. The browser downloads them again when needed.
+
+It is its own card on the Cleanup tab, under Clean temp files. It is not a tweak, and it is never part of Apply all.
+
+Never touched
+• Cookies and sign-ins, saved passwords, history, bookmarks, open tabs and sessions, extensions, settings, and site data (Local Storage, IndexedDB). You stay signed in to your sites.
+• Only folders with a known cache name are ever opened. Everything else in the browser's folder is never read or changed.
+
+How it works
+1. Click Find browsers and scan cache. This is read-only. Each browser found is listed with its profiles and how much cache it has, for example “Google Chrome — 963.0 MB (9,184 files)”.
+2. Untick any browser you want to leave alone. A browser that is running cannot be selected: close it, then click Scan again. Edge often keeps running in the background (Startup boost); close it from the tray icon or turn off Startup boost in Edge settings.
+3. Click Clean selected browser cache…, read the confirm window, tick the box and click Delete browser cache.
+4. The card shows what was freed per browser, and measures the cache again so you can see what is left (that is the Verify step). Files still in use are skipped, never forced.
+
+Browsers and folders
+• Chromium-based: Microsoft Edge (also Beta, Dev and Canary), Google Chrome (also Beta, Dev and Canary), Chromium, Brave, Vivaldi, Opera, Opera GX and Yandex. Profiles come from the browser's Local State file plus the Default and Profile N folders.
+• In each profile: Cache, Code Cache, GPUCache, DawnCache, DawnGraphiteCache, DawnWebGPUCache, Media Cache, Application Cache, Service Worker\\CacheStorage and Service Worker\\ScriptCache. In the browser's User Data folder: ShaderCache, GrShaderCache and GraphiteDawnCache.
+• Firefox-based: Mozilla Firefox, LibreWolf, Waterfox, Floorp and Zen. Profiles come from profiles.ini; the cache is cache2, startupCache and thumbnails in the profile's folder under AppData\\Local. A profile kept in a custom folder is left alone.
+• Browsers are found from Windows' list of installed browsers (StartMenuInternet) and from their data folders. A browser Windows lists that this app does not know is shown as “Also found” and left alone.
+• Service Worker\\CacheStorage is the offline copy some web apps keep. Those apps download it again the next time you open them online.
+
+Safety rules
+• Only cache folders inside the browser's own folder under AppData\\Local or AppData\\Roaming are used, and the cache folder itself is kept (only what is inside is deleted).
+• Shortcuts, symbolic links and junctions are never followed. Running browsers are skipped; the app never closes a browser for you.
+• This works on the account this app runs as (like Clean temp files). If you elevated with a different administrator account, the card says so.
+• No Recycle Bin and no undo, but a cache holds nothing personal that the browser cannot download again.
+
+In the log
+• One line per browser: files deleted, space freed, and files in use left alone. The log file (GUI-BrowserCacheClean-<date>-<time>.log) also lists each cache folder and each file that was in use.
+";
+
 const LOGS: &str = "\
 Everything the app writes is logged, and a small amount of state is saved so Revert and the wizard can undo their work.
 
@@ -1297,6 +1353,7 @@ Locations (all under C:\\ProgramData\\Win10Tweaks\\)
 • ui.json — theme, text size, log size, and Expert mode.
 • tempallow.json — whether a temporary update allow is active, and when it expires.
 • tempclean-pending.json — temp files scheduled for deletion at the next restart (kept as tempclean-last.json after you dismiss the result).
+• tempclean-boot.json — Delete all temp files at the next startup: the folders, and the result once it ran (kept as tempclean-boot-last.json after you dismiss it).
 
 Scheduled task and firewall rule names still use the Win10Tweaks-* prefix, so this release can manage tweaks applied by earlier builds.
 

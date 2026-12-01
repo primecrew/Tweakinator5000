@@ -43,7 +43,7 @@ A portable, admin-only GUI (Rust, eframe/egui) for a small set of Windows 10 and
 
 You tick the tweaks you want, review the exact changes, and confirm. The default path creates a System Restore point first (Apply aborts if that fails while the box is ticked). Afterward you can **Verify** (read-only PASS / FAIL / WARN) or **Revert** (restores the values recorded in `state.json`). A **Copy PowerShell** button puts an equivalent self-contained script on the clipboard, and **Export PS kit** writes the script folder next to the exe.
 
-The OneDrive removal wizard, **Clean temp files**, and **Quick fixes** (on the Tools tab) are separate, guided tools. None of them is ever part of Apply all.
+The OneDrive removal wizard, **Clean temp files**, **Clean browser cache**, and **Quick fixes** (on the Tools tab) are separate, guided tools. None of them is ever part of Apply all.
 
 ## Feature summary
 
@@ -141,6 +141,36 @@ Its own card on the main window, never part of Apply all, and there is no Revert
 Safety rules: files and folders changed in the last 24 hours are left alone (Expert: 1 hour, 3 days, or 7 days). Only paths strictly inside the temp folders are touched; symbolic links, junctions and other reparse points are never followed or deleted. A folder is used only if it is named `Temp` / `Tmp` and is not the top of a drive, and your own temp folder only if it is the standard `AppData\Local\Temp`, so a custom `TEMP` setting such as `C:\` or `D:\Scratch` is left alone. The folder the app is running from is never touched. Empty folders left behind are removed. The scan is only a preview: Clean checks everything again as it runs. Until you restart after scheduling, the pre-flight check reports a pending reboot.
 
 ![After cleaning: files in use can be finished at the next restart](docs/screenshots/09-clean-temp-restart.png)
+
+#### Delete all temp files (now, or at the next restart)
+
+The card has two choices: **Old leftovers only** (the default, with the 24-hour rule above) and **Delete all temp files**. Delete all deletes everything inside the same standard temp folders, whatever its age. It never touches anything outside them: only your own `AppData\Local\Temp` (`%TEMP%`) and `C:\Windows\Temp` (plus other accounts' `AppData\Local\Temp` in Expert mode). Temp files you made yourself anywhere else, such as `C:\Temp`, `D:\Scratch`, your Desktop or Documents, or a custom `%TEMP%`, are never touched in any mode. A folder that an installer is set to resume from after a restart (listed in `RunOnce`) is kept.
+
+- **Delete all temp files now…** works like Clean (same confirm and tick): files in use are skipped and counted.
+- **Delete all at next restart…** clears the folders as Windows starts, before you sign in, so tray apps like Logitech Options+, Teams or Discord have not opened their temp files yet. It registers a one-time SYSTEM task, `\Win10Tweaks\Win10Tweaks-BootTempClean`. The task runs an admin-only copy of the app (`C:\Program Files\Win10Tweaks\Tweakinator5000-bootclean.exe --boot-temp-clean --root "…"`), then deletes itself. Your own temp folder is worked out when you schedule it (SYSTEM has a different `%TEMP%`) and written into the task's command line. At startup each folder is checked again: it must be `C:\Windows\Temp` or the standard `AppData\Local\Temp` of a real account on the PC, or it is refused. While it is pending, the card offers **Restart now…** (asks first, then restarts in 20 seconds; `shutdown /a` stops it) and **Cancel startup cleanup…**. After the restart, the card shows what was freed (record: `C:\ProgramData\Win10Tweaks\tempclean-boot.json`; log: `Logs\GUI-TempBootClean-<date>-<time>.log`).
+
+![Delete all temp files selected, with Delete all temp files now and Delete all at next restart](docs/screenshots/27-clean-temp-delete-all.png)
+
+![Confirm window for Delete all temp files at next restart, listing the exact folders](docs/screenshots/28-clean-temp-boot-confirm.png)
+
+![Card after scheduling: set for the next restart, with Restart now and Cancel startup cleanup](docs/screenshots/29-clean-temp-boot-pending.png)
+
+### Clean browser cache
+
+Its own card on the Cleanup tab, under Clean temp files. It is never part of Apply all.
+
+1. **Find browsers and scan cache** (read-only) finds the browsers on this PC, from Windows' list of installed browsers (`StartMenuInternet`) and their data folders. It lists each one with its profiles and cache size. Supported: Microsoft Edge (and Beta / Dev / Canary), Google Chrome (and Beta / Dev / Canary), Chromium, Brave, Vivaldi, Opera, Opera GX, Yandex, Mozilla Firefox, LibreWolf, Waterfox, Floorp and Zen. Chromium profiles come from `Local State` plus the `Default` / `Profile N` folders; Firefox-family profiles come from `profiles.ini`.
+2. Only cache folders are ever opened. In a Chromium profile, that means `Cache`, `Code Cache`, `GPUCache`, `DawnCache`, `DawnGraphiteCache`, `DawnWebGPUCache`, `Media Cache`, `Application Cache`, `Service Worker\CacheStorage` and `Service Worker\ScriptCache`, plus `ShaderCache`, `GrShaderCache` and `GraphiteDawnCache` in `User Data`. In a Firefox-family profile, it means `cache2`, `startupCache` and `thumbnails` under `AppData\Local`. **Never touched:** cookies and sign-ins, saved passwords, history, bookmarks, open tabs and sessions, extensions, settings, and site data (Local Storage, IndexedDB).
+3. A browser that is running cannot be selected. Close it and scan again; the app never closes a browser for you. Edge often keeps running in the background (Startup boost), and the card says so.
+4. **Clean selected browser cache…** confirms, with a tick, then empties those folders. The folders themselves stay, files in use are skipped, and links and junctions are never followed. The card then measures again (Verify) and shows what was freed for each browser. Everything is logged in `Logs\GUI-BrowserCacheClean-<date>-<time>.log`.
+
+This works on the account the app runs as, like Clean temp files. If you elevated with a different administrator account, the card says so.
+
+![Clean browser cache after a scan: Chrome and Firefox selected, Edge running and skipped](docs/screenshots/30-browser-cache-scan.png)
+
+![Confirm window: only the browser cache is deleted, with the list of things never touched](docs/screenshots/31-browser-cache-confirm.png)
+
+![After cleaning: freed per browser, measured again](docs/screenshots/32-browser-cache-done.png)
 
 ### Quick fixes (icon cache)
 
@@ -312,8 +342,8 @@ Output: `app/target/x86_64-pc-windows-gnullvm/release/Tweakinator5000.exe`.
 Release artifacts:
 
 ```
-Tweakinator5000-v1.6.4-setup.exe
-Tweakinator5000-v1.6.4-win64.zip
+Tweakinator5000-v1.6.5-setup.exe
+Tweakinator5000-v1.6.5-win64.zip
 SHA256SUMS.txt
   Tweakinator5000/Tweakinator5000.exe
   Tweakinator5000/README.md

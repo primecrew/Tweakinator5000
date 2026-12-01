@@ -2,6 +2,7 @@
 //! The UI also builds on Linux (with stubs) so screenshots can be taken under Xvfb.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod browsers;
 mod catalog;
 mod help;
 mod iconcache;
@@ -54,6 +55,14 @@ fn main() -> eframe::Result<()> {
             }
             return Ok(());
         }
+        // Headless one-shot used by the SYSTEM startup task Win10Tweaks-BootTempClean: delete all temp files, no window.
+        if std::env::args().any(|a| a == tempclean::BOOT_FLAG) {
+            if sys::is_admin() {
+                let args: Vec<String> = std::env::args().collect();
+                tempclean::boot_main(&args);
+            }
+            return Ok(());
+        }
     }
     crate::update::delete_stale_old_exe();
     let shot = screenshot_dir();
@@ -103,6 +112,10 @@ mod gui {
     use tempui::TcAct;
     use crate::tempclean;
 
+    mod browserui {
+        include!("browserui.rs");
+    }
+
     pub const APP_NAME: &str = "Tweakinator 5000";
     pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
     pub const APP_TITLE: &str = concat!("Tweakinator 5000 v", env!("CARGO_PKG_VERSION"));
@@ -116,6 +129,7 @@ mod gui {
         TempAllow,
         Od(OdAct),
         Tc(TcAct),
+        Bc,
         QuickFix,
     }
 
@@ -147,6 +161,12 @@ mod gui {
         TempScan,
         TempConfirm,
         TempDone,
+        TempAll,
+        TempBootConfirm,
+        TempBootPending,
+        BrowserScan,
+        BrowserConfirm,
+        BrowserDone,
         Done,
     }
 
@@ -202,6 +222,13 @@ mod gui {
         tc_pending: Option<tempclean::PendingInfo>,
         tc_ack: bool,
         tc_scheduled: bool,
+        tc_boot: Option<tempclean::BootInfo>,
+        tc_boot_prev: Option<(Vec<tempclean::Root>, Vec<(String, String)>, Vec<std::path::PathBuf>)>,
+        bc_scan: Arc<Mutex<Option<crate::browsers::Scan>>>,
+        bc_result: Arc<Mutex<Option<crate::browsers::CleanResult>>>,
+        bc_sel: HashMap<String, bool>,
+        bc_ack: bool,
+        shot_bc_scroll: bool,
         /// Read-only "already applied?" check (runs in the background).
         check_rx: Option<Receiver<Vec<(Cat, ops::CatCheck)>>>,
         check_started: Option<Instant>,
@@ -313,6 +340,13 @@ mod gui {
                 tc_pending: tempclean::pending_status(),
                 tc_ack: false,
                 tc_scheduled: false,
+                tc_boot: tempclean::boot_status(),
+                tc_boot_prev: None,
+                bc_scan: Arc::new(Mutex::new(None)),
+                bc_result: Arc::new(Mutex::new(None)),
+                bc_sel: HashMap::new(),
+                bc_ack: false,
+                shot_bc_scroll: false,
                 check_rx: None,
                 check_started: None,
                 check_launched: false,
@@ -350,6 +384,12 @@ mod gui {
                     a.push(Lvl::Info, format!("Temp cleanup at restart: {} of {} files cleared, {} recovered (see Clean temp files).", tempclean::fmt_n(p.cleared_files), tempclean::fmt_n(p.files), tempclean::fmt_bytes(p.cleared_bytes)));
                 } else {
                     a.push(Lvl::Info, format!("Temp cleanup is scheduled for the next restart: {} items ({}).", tempclean::fmt_n(p.items), tempclean::fmt_bytes(p.bytes)));
+                }
+            }
+            if let Some(b) = a.tc_boot.clone() {
+                match &b.ran_at {
+                    Some(at) => a.push(Lvl::Info, format!("Delete all temp files ran at startup ({at}): {} files deleted, {} freed (see Clean temp files).", tempclean::fmt_n(b.deleted_files), tempclean::fmt_bytes(b.deleted_bytes))),
+                    None => a.push(Lvl::Info, format!("Delete all temp files is set for the next restart (scheduled {}).", b.scheduled_at)),
                 }
             }
             a
@@ -995,6 +1035,8 @@ At line:1 char:1",
                     }
                 }
                 ShotPhase::TempScan | ShotPhase::TempConfirm | ShotPhase::TempDone => {
+                    self.tab = Tab::Cleanup;
+                    self.tc_opts.all = false;
                     self.help_open = false;
                     self.about_open = false;
                     self.shot_tip = false;
@@ -1013,6 +1055,80 @@ At line:1 char:1",
                     if phase == ShotPhase::TempConfirm {
                         self.confirm = Some(Pending::Tc(TcAct::Clean));
                         self.tc_ack = true;
+                    } else {
+                        self.confirm = None;
+                    }
+                }
+                ShotPhase::TempAll | ShotPhase::TempBootConfirm | ShotPhase::TempBootPending => {
+                    self.help_open = false;
+                    self.about_open = false;
+                    self.shot_tip = false;
+                    self.summary = None;
+                    self.tab = Tab::Cleanup;
+                    if shot.frames < 2 {
+                        self.shot_tc_scroll = true;
+                    }
+                    let phase = shot.phase;
+                    self.tc_opts.all = true;
+                    let (mut scan, _) = tempui::shot_samples(false);
+                    if let Some(sc) = scan.as_mut() {
+                        sc.opts = self.tc_opts.effective(self.prefs.expert);
+                        for r in sc.roots.iter_mut() {
+                            r.stats.eligible_files += r.stats.recent_files;
+                            r.stats.eligible_bytes += r.stats.recent_bytes;
+                            r.stats.recent_files = 0;
+                            r.stats.recent_bytes = 0;
+                        }
+                    }
+                    if let Ok(mut g) = self.tc_scan.lock() {
+                        *g = scan.clone();
+                    }
+                    if let Ok(mut g) = self.tc_result.lock() {
+                        *g = None;
+                    }
+                    self.tc_pending = None;
+                    if phase == ShotPhase::TempBootPending {
+                        self.tc_boot = Some(tempclean::BootInfo {
+                            scheduled_at: "2026-12-01 09:52".into(),
+                            roots: vec![r"C:\Users\You\AppData\Local\Temp".into(), r"C:\Windows\Temp".into()],
+                            ..Default::default()
+                        });
+                        self.confirm = None;
+                    } else {
+                        self.tc_boot = None;
+                    }
+                    if phase == ShotPhase::TempBootConfirm {
+                        if self.tc_boot_prev.is_none() {
+                            let sc = scan.unwrap();
+                            self.tc_boot_prev = Some((sc.roots.iter().map(|r| r.root.clone()).collect(), vec![], vec![]));
+                        }
+                        self.confirm = Some(Pending::Tc(TcAct::BootSchedule));
+                        self.tc_ack = true;
+                    } else if phase == ShotPhase::TempAll {
+                        self.confirm = None;
+                    }
+                }
+                ShotPhase::BrowserScan | ShotPhase::BrowserConfirm | ShotPhase::BrowserDone => {
+                    self.help_open = false;
+                    self.about_open = false;
+                    self.shot_tip = false;
+                    self.summary = None;
+                    self.tab = Tab::Cleanup;
+                    self.tc_boot = None;
+                    if shot.frames < 2 {
+                        self.shot_bc_scroll = true;
+                    }
+                    let phase = shot.phase;
+                    let (scan, res) = browserui::shot_samples(phase == ShotPhase::BrowserDone);
+                    if let Ok(mut g) = self.bc_scan.lock() {
+                        *g = Some(scan);
+                    }
+                    if let Ok(mut g) = self.bc_result.lock() {
+                        *g = res;
+                    }
+                    if phase == ShotPhase::BrowserConfirm {
+                        self.confirm = Some(Pending::Bc);
+                        self.bc_ack = true;
                     } else {
                         self.confirm = None;
                     }
@@ -1048,6 +1164,12 @@ At line:1 char:1",
                     ShotPhase::TempScan => "07-clean-temp-scan.png",
                     ShotPhase::TempConfirm => "08-clean-temp-confirm.png",
                     ShotPhase::TempDone => "09-clean-temp-restart.png",
+                    ShotPhase::TempAll => "27-clean-temp-delete-all.png",
+                    ShotPhase::TempBootConfirm => "28-clean-temp-boot-confirm.png",
+                    ShotPhase::TempBootPending => "29-clean-temp-boot-pending.png",
+                    ShotPhase::BrowserScan => "30-browser-cache-scan.png",
+                    ShotPhase::BrowserConfirm => "31-browser-cache-confirm.png",
+                    ShotPhase::BrowserDone => "32-browser-cache-done.png",
                     ShotPhase::Done => "done.png",
                 };
                 let path = shot.dir.join(name);
@@ -1080,7 +1202,13 @@ At line:1 char:1",
                     ShotPhase::Summary => ShotPhase::TempScan,
                     ShotPhase::TempScan => ShotPhase::TempConfirm,
                     ShotPhase::TempConfirm => ShotPhase::TempDone,
-                    ShotPhase::TempDone | ShotPhase::Done => ShotPhase::Done,
+                    ShotPhase::TempDone => ShotPhase::TempAll,
+                    ShotPhase::TempAll => ShotPhase::TempBootConfirm,
+                    ShotPhase::TempBootConfirm => ShotPhase::TempBootPending,
+                    ShotPhase::TempBootPending => ShotPhase::BrowserScan,
+                    ShotPhase::BrowserScan => ShotPhase::BrowserConfirm,
+                    ShotPhase::BrowserConfirm => ShotPhase::BrowserDone,
+                    ShotPhase::BrowserDone | ShotPhase::Done => ShotPhase::Done,
                 };
                 shot.frames = 0;
                 shot.waiting = false;
@@ -1096,6 +1224,7 @@ At line:1 char:1",
                 ShotPhase::TabStart | ShotPhase::TabExplorer | ShotPhase::TabPrivacy | ShotPhase::TabCleanup | ShotPhase::TabTools | ShotPhase::QuickFixConfirm | ShotPhase::DeskiconsCard | ShotPhase::DeskiconsRestore => 18,
                 ShotPhase::HelpDeskicons => 28,
                 ShotPhase::Preflight | ShotPhase::ApplyAll | ShotPhase::Summary | ShotPhase::TempConfirm | ShotPhase::TempDone => 18,
+                ShotPhase::TempAll | ShotPhase::TempBootConfirm | ShotPhase::TempBootPending | ShotPhase::BrowserScan | ShotPhase::BrowserConfirm | ShotPhase::BrowserDone => 24,
                 _ => 10,
             };
             if !shot.waiting && shot.frames >= need {
@@ -1148,6 +1277,7 @@ At line:1 char:1",
                 }
                 self.temp = ops::temp_allow_state();
                 self.tc_pending = tempclean::pending_status();
+                self.tc_boot = tempclean::boot_status();
             }
         }
 
@@ -1626,6 +1756,10 @@ At line:1 char:1",
                     self.tc_confirm(ctx, a);
                     return;
                 }
+                Pending::Bc => {
+                    self.bc_confirm(ctx);
+                    return;
+                }
                 Pending::QuickFix => {
                     self.quickfix_confirm_window(ctx);
                     return;
@@ -2039,6 +2173,11 @@ At line:1 char:1",
                         if self.shot_tc_scroll {
                             r.scroll_to_me(Some(egui::Align::Min));
                             self.shot_tc_scroll = false;
+                        }
+                        let r = ui.scope(|ui| self.bc_card(ui, ctx)).response;
+                        if self.shot_bc_scroll {
+                            r.scroll_to_me(Some(egui::Align::Min));
+                            self.shot_bc_scroll = false;
                         }
                     }
                     if self.tab == Tab::Tools {

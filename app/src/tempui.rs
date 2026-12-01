@@ -12,9 +12,16 @@ pub enum TcAct {
     Clean,
     Schedule,
     CancelSchedule,
+    BootSchedule,
+    BootCancel,
+    Restart,
 }
 
-pub const TIP: &str = "Deletes leftover temporary files from your temp folder (AppData\\Local\\Temp) and C:\\Windows\\Temp. Scan first to see how much space you would get back. Files changed in the last 24 hours and files in use are left alone. Deleted temp files cannot be restored. Not part of Apply all. Click for details.";
+/// Said on the card, in both confirm windows and in Help (the user's rule: never touch user-made temp files).
+pub const FOLDERS_NOTE: &str = "Only the standard Windows temp folders are touched: your own AppData\\Local\\Temp (%TEMP%) and C:\\Windows\\Temp. Temp files you made yourself anywhere else (for example C:\\Temp, D:\\Scratch, your Desktop or Documents) are never touched.";
+pub const ALL_TIP: &str = "Delete all temp files deletes everything inside the standard temp folders, whatever its age, including files from the last 24 hours. Files in use are skipped. Delete all at next restart clears them as Windows starts, before tray apps (for example Logitech, Teams or Discord) open them. Still only the standard Windows temp folders.";
+
+pub const TIP: &str = "Deletes leftover temporary files from your temp folder (AppData\\Local\\Temp) and C:\\Windows\\Temp, and nowhere else. Scan first to see how much space you would get back. By default files changed in the last 24 hours and files in use are left alone; Delete all temp files removes everything in those folders, now or at the next restart. Deleted temp files cannot be restored. Not part of Apply all. Click for details.";
 
 impl App {
     pub(super) fn tc_opts_now(&self) -> CleanOpts {
@@ -76,13 +83,26 @@ impl App {
             if let Some((me, who)) = &self.mismatch {
                 ui.add(egui::Label::new(RichText::new(format!("Note: “Your temp folder” is the one for {me} (the account this app runs as), not {who}.")).color(k.warn)).wrap());
             }
+            ui.add_space(2.0);
+            ui.add(egui::Label::new(RichText::new(FOLDERS_NOTE).small().color(k.muted)).wrap());
+            ui.add_space(2.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.add_enabled_ui(!busy, |ui| {
+                    ui.radio_value(&mut self.tc_opts.all, false, "Old leftovers only (recommended)");
+                    ui.radio_value(&mut self.tc_opts.all, true, "Delete all temp files");
+                });
+                help::mark(ui, ALL_TIP, help::ID_TEMPCLEAN, expert);
+            });
+            if self.tc_opts.all {
+                ui.add(egui::Label::new(RichText::new("Everything inside these folders is deleted, whatever its age. Close any installer or update first. Files in use are skipped; Delete all at next restart clears them as Windows starts, before tray apps open them.").small().color(k.warn)).wrap());
+            }
             if expert {
                 ui.add_space(2.0);
                 ui.horizontal_wrapped(|ui| {
                     ui.add_enabled(!busy, egui::Checkbox::new(&mut self.tc_opts.include_windows, "Include C:\\Windows\\Temp (default)"));
                     ui.add_enabled(!busy, egui::Checkbox::new(&mut self.tc_opts.include_other_users, "Also other users' temp folders"));
                 });
-                ui.horizontal_wrapped(|ui| {
+                if !self.tc_opts.all { ui.horizontal_wrapped(|ui| {
                     ui.label("Leave alone files changed in the last");
                     ui.add_enabled_ui(!busy, |ui| {
                         egui::ComboBox::from_id_salt("tc-age")
@@ -95,7 +115,7 @@ impl App {
                             });
                     });
                     help::mark(ui, "A shorter time frees a little more space, but can break an install or update that is still running. 24 hours is the safe default.", help::ID_TEMPCLEAN, expert);
-                });
+                }); }
             }
             ui.add_space(4.0);
 
@@ -106,14 +126,28 @@ impl App {
                     self.tc_start_scan(ctx);
                 }
                 let can = scan.as_ref().is_some_and(|s| s.total().eligible_files > 0);
+                let clean_label = if o.all { "Delete all temp files now…" } else { "Clean temp files…" };
                 if ui
-                    .add_enabled(can && self.admin && !busy && self.confirm.is_none(), theme::primary_button("Clean temp files…"))
+                    .add_enabled(can && self.admin && !busy && self.confirm.is_none(), theme::primary_button(clean_label))
                     .on_hover_text(if scan.is_none() { "Scan first" } else { "Review and confirm before anything is deleted" })
                     .on_disabled_hover_text(if scan.is_none() { "Click Scan temp files first." } else if !self.admin { "Needs administrator rights." } else { "Nothing to clean." })
                     .clicked()
                 {
                     self.tc_ack = false;
                     self.confirm = Some(Pending::Tc(TcAct::Clean));
+                }
+                if o.all {
+                    let pending = self.tc_boot.as_ref().is_some_and(|b| b.ran_at.is_none());
+                    if ui
+                        .add_enabled(self.admin && !busy && self.confirm.is_none() && !pending, egui::Button::new(RichText::new("Delete all at next restart…").color(k.info)).min_size(egui::vec2(200.0, 30.0)))
+                        .on_hover_text("Deletes everything in these temp folders as Windows starts, before you sign in and before tray apps open their temp files. Nothing happens until you restart.")
+                        .on_disabled_hover_text(if pending { "Already set for the next restart (see below)." } else if !self.admin { "Needs administrator rights." } else { "Busy." })
+                        .clicked()
+                    {
+                        self.tc_boot_prev = Some(tc::boot_preview(o));
+                        self.tc_ack = false;
+                        self.confirm = Some(Pending::Tc(TcAct::BootSchedule));
+                    }
                 }
             });
 
@@ -133,7 +167,9 @@ impl App {
                     };
                     ui.add(egui::Label::new(RichText::new(line).small().color(k.muted)).wrap());
                 }
-                if t.recent_files > 0 {
+                if t.recent_files > 0 && s.opts.all {
+                    ui.add(egui::Label::new(RichText::new(format!("Left alone: {} files with an unknown date ({}).", fmt_n(t.recent_files), fmt_bytes(t.recent_bytes))).small().color(k.muted)).wrap());
+                } else if t.recent_files > 0 {
                     ui.add(egui::Label::new(RichText::new(format!("Left alone: {} newer files ({}) changed in the last {}.", fmt_n(t.recent_files), fmt_bytes(t.recent_bytes), age_label(s.opts.min_age_hours))).small().color(k.muted)).wrap());
                 }
                 if expert && (t.links > 0 || t.unreadable > 0 || t.excluded > 0) {
@@ -200,6 +236,47 @@ impl App {
                     }
                 }
             }
+
+            if let Some(b) = self.tc_boot.clone() {
+                ui.add_space(6.0);
+                ui.separator();
+                if let Some(at) = &b.ran_at {
+                    ui.label(RichText::new("Startup cleanup finished").strong().color(k.ok));
+                    ui.add(egui::Label::new(format!("{} files deleted as Windows started ({} freed), {at}.", fmt_n(b.deleted_files), fmt_bytes(b.deleted_bytes))).wrap());
+                    if b.locked_files > 0 {
+                        ui.add(egui::Label::new(RichText::new(format!("{} files ({}) were already in use at startup and were left alone. That is normal.", fmt_n(b.locked_files), fmt_bytes(b.locked_bytes))).small().color(k.muted)).wrap());
+                    }
+                    for r in &b.refused {
+                        ui.add(egui::Label::new(RichText::new(format!("Not used: {r}")).small().color(k.warn)).wrap());
+                    }
+                    if ui.add_enabled(!busy, egui::Button::new("Dismiss")).clicked() {
+                        tc::dismiss_boot();
+                        self.tc_boot = tc::boot_status();
+                    }
+                } else {
+                    ui.label(RichText::new("Delete all temp files is set for the next restart").strong().color(k.info));
+                    ui.add(egui::Label::new(format!("Scheduled {}. When Windows next starts, before you sign in, everything inside these folders is deleted:", b.scheduled_at)).wrap());
+                    for r in &b.roots {
+                        ui.add(egui::Label::new(RichText::new(format!("• {r}")).color(k.muted)).wrap());
+                    }
+                    for kp in &b.keeps {
+                        ui.add(egui::Label::new(RichText::new(format!("Kept: {kp} (an installer resumes from there after the restart)")).small().color(k.muted)).wrap());
+                    }
+                    ui.add(egui::Label::new(RichText::new("Nothing else is touched, and nothing happens until you restart.").small().color(k.muted)).wrap());
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.add_enabled(self.admin && !busy && self.confirm.is_none(), theme::primary_button("Restart now…")).on_hover_text("Asks first. Save your work before you restart.").clicked() {
+                            self.confirm = Some(Pending::Tc(TcAct::Restart));
+                        }
+                        if ui
+                            .add_enabled(self.admin && !busy && self.confirm.is_none(), egui::Button::new(RichText::new("Cancel startup cleanup…").color(k.err)).min_size(egui::vec2(190.0, 30.0)))
+                            .on_hover_text("Removes the one-time startup task. Nothing is deleted.")
+                            .clicked()
+                        {
+                            self.confirm = Some(Pending::Tc(TcAct::BootCancel));
+                        }
+                    });
+                }
+            }
         });
     }
 
@@ -214,7 +291,8 @@ impl App {
                     return;
                 };
                 let t = s.total();
-                egui::Window::new("Clean temp files")
+                let all = s.opts.all;
+                egui::Window::new(if all { "Delete all temp files now" } else { "Clean temp files" })
                     .collapsible(false)
                     .resizable(false)
                     .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
@@ -234,15 +312,21 @@ impl App {
                                 ui.add(egui::Label::new(RichText::new(format!("Not used: {label} — {why}")).color(k.warn)).wrap());
                             }
                             ui.add_space(4.0);
-                            ui.add(egui::Label::new(RichText::new(format!("• Files changed in the last {} are left alone.", age_label(s.opts.min_age_hours))).color(k.muted)).wrap());
-                            ui.add(egui::Label::new(RichText::new("• Files in use by other programs are skipped. You can finish those at the next restart.").color(k.muted)).wrap());
+                            if all {
+                                ui.add(egui::Label::new(RichText::new("• Everything inside these folders is deleted, whatever its age, including files from the last 24 hours. Close any installer or update that is still running first.").color(k.warn)).wrap());
+                                ui.add(egui::Label::new(RichText::new("• Files in use by other programs (for example Logitech, Teams or Discord) are skipped and counted. Delete all at next restart clears them before those programs start.").color(k.muted)).wrap());
+                            } else {
+                                ui.add(egui::Label::new(RichText::new(format!("• Files changed in the last {} are left alone.", age_label(s.opts.min_age_hours))).color(k.muted)).wrap());
+                                ui.add(egui::Label::new(RichText::new("• Files in use by other programs are skipped. You can finish those at the next restart.").color(k.muted)).wrap());
+                            }
+                            ui.add(egui::Label::new(RichText::new(format!("• {FOLDERS_NOTE}")).color(k.muted)).wrap());
                             ui.add(egui::Label::new(RichText::new("• Only files inside these temp folders are touched. Shortcuts, links and junctions are never followed.").color(k.muted)).wrap());
                             ui.add(egui::Label::new(RichText::new("• Empty folders left behind are removed too.").color(k.muted)).wrap());
                         });
                         ui.checkbox(&mut self.tc_ack, RichText::new("I understand deleted temp files cannot be restored").strong());
                         ui.add_space(6.0);
                         ui.horizontal_wrapped(|ui| {
-                            if ui.add_enabled(self.tc_ack && self.admin, theme::danger_button("Delete temp files")).clicked() {
+                            if ui.add_enabled(self.tc_ack && self.admin, theme::danger_button(if all { "Delete all temp files" } else { "Delete temp files" })).clicked() {
                                 go = true;
                             }
                             if ui.add(egui::Button::new("Cancel").min_size(egui::vec2(90.0, 30.0))).clicked() {
@@ -307,6 +391,105 @@ impl App {
                     });
                 if go {
                     self.start(ctx, "TempCancelSchedule", tc::cancel_pending);
+                    close = true;
+                }
+            }
+            TcAct::BootSchedule => {
+                let Some((roots, refused, keeps)) = self.tc_boot_prev.clone() else {
+                    self.confirm = None;
+                    return;
+                };
+                let o = CleanOpts { all: true, ..self.tc_opts_now() };
+                egui::Window::new("Delete all temp files at next restart")
+                    .collapsible(false)
+                    .resizable(false)
+                    .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                    .default_width(640.0)
+                    .show(ctx, |ui| {
+                        theme::card(ui, "", |ui| {
+                            ui.add(egui::Label::new(RichText::new("Deleted temp files cannot be restored.").heading().strong().color(k.warn)).wrap());
+                            ui.add(egui::Label::new("When Windows next starts, a one-time task deletes everything inside the folders below, before you sign in. Tray apps such as Logitech Options+, Teams or Discord have not opened their temp files yet, so far more can be cleared than while Windows is running. The task then removes itself.").wrap());
+                        });
+                        theme::card(ui, "", |ui| {
+                            ui.label(RichText::new("Everything inside these folders, any age:").strong());
+                            for r in &roots {
+                                let line = format!("• {} — {}", r.label, r.shown());
+                                ui.add(egui::Label::new(if expert { RichText::new(line).monospace() } else { RichText::new(line) }).wrap());
+                            }
+                            for (label, why) in &refused {
+                                ui.add(egui::Label::new(RichText::new(format!("Not used: {label} — {why}")).color(k.warn)).wrap());
+                            }
+                            for kp in &keeps {
+                                ui.add(egui::Label::new(RichText::new(format!("Kept: {} (an installer is set to resume from there after the restart)", tc::display_path(kp))).color(k.muted)).wrap());
+                            }
+                            ui.add_space(4.0);
+                            ui.add(egui::Label::new(RichText::new(format!("• {FOLDERS_NOTE}")).color(k.muted)).wrap());
+                            ui.add(egui::Label::new(RichText::new("• Files still in use at startup are skipped and counted. Links and junctions are never followed.").color(k.muted)).wrap());
+                            ui.add(egui::Label::new(RichText::new("• Nothing happens until you restart. You can cancel from this card before then.").color(k.muted)).wrap());
+                            if expert {
+                                ui.add(egui::Label::new(RichText::new(format!("Task {}{} (SYSTEM, at startup, one-shot) runs {} {} --root … The folders are fixed now (your %TEMP%, not SYSTEM's) and checked again at startup. Record: C:\\ProgramData\\Win10Tweaks\\tempclean-boot.json", tc::BOOT_TASK_PATH, tc::BOOT_TASK_NAME, tc::display_path(&tc::boot_exe()), tc::BOOT_FLAG)).small().monospace().color(k.muted)).wrap());
+                            }
+                        });
+                        ui.checkbox(&mut self.tc_ack, RichText::new("I understand deleted temp files cannot be restored").strong());
+                        ui.add_space(6.0);
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.add_enabled(self.tc_ack && self.admin && !roots.is_empty(), theme::danger_button("Schedule for next restart")).clicked() {
+                                go = true;
+                            }
+                            if ui.add(egui::Button::new("Cancel").min_size(egui::vec2(90.0, 30.0))).clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+                if go {
+                    self.start(ctx, "TempBootSchedule", move |log| tc::schedule_boot(log, o));
+                    close = true;
+                }
+            }
+            TcAct::BootCancel => {
+                egui::Window::new("Cancel startup cleanup")
+                    .collapsible(false)
+                    .resizable(false)
+                    .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                    .default_width(560.0)
+                    .show(ctx, |ui| {
+                        ui.add(egui::Label::new("This removes the one-time startup task, so nothing is deleted when you restart. Your temp files stay as they are.").wrap());
+                        ui.add_space(6.0);
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.add_enabled(self.admin, theme::primary_button("Cancel startup cleanup")).clicked() {
+                                go = true;
+                            }
+                            if ui.add(egui::Button::new("Keep it").min_size(egui::vec2(90.0, 30.0))).clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+                if go {
+                    self.start(ctx, "TempBootCancel", tc::cancel_boot);
+                    close = true;
+                }
+            }
+            TcAct::Restart => {
+                egui::Window::new("Restart now?")
+                    .collapsible(false)
+                    .resizable(false)
+                    .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                    .default_width(520.0)
+                    .show(ctx, |ui| {
+                        ui.add(egui::Label::new(RichText::new("Save your work and close your programs first.").strong().color(k.warn)).wrap());
+                        ui.add(egui::Label::new("The PC restarts in 20 seconds. To stop it, open a command prompt and run: shutdown /a").wrap());
+                        ui.add_space(6.0);
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.add_enabled(self.admin, theme::danger_button("Restart")).clicked() {
+                                go = true;
+                            }
+                            if ui.add(egui::Button::new("Not now").min_size(egui::vec2(90.0, 30.0))).clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+                if go {
+                    self.start(ctx, "Restart", tc::restart_pc);
                     close = true;
                 }
             }

@@ -7,7 +7,9 @@
 //! * every path touched is built from a root plus directory-entry names and is checked to be
 //!   strictly inside that root (the root itself is never deleted);
 //! * symlinks, junctions and any other reparse point are never followed and never deleted;
-//! * files and folders changed (or created) more recently than the age limit are left alone;
+//! * files and folders changed (or created) more recently than the age limit are left alone
+//!   (unless the user picked "Delete all temp files", which has no age limit but the same folders);
+//! * a folder an installer is set to resume from after a restart (RunOnce) is left alone;
 //! * the folder this app is running from is never touched;
 //! * no Recycle Bin and no undo: the confirm dialog says so.
 #![allow(dead_code)]
@@ -57,11 +59,13 @@ pub struct CleanOpts {
     pub include_windows: bool,
     pub include_other_users: bool,
     pub min_age_hours: u32,
+    /// "Delete all temp files": no age limit. Still only the same standard temp folders.
+    pub all: bool,
 }
 
 impl Default for CleanOpts {
     fn default() -> Self {
-        CleanOpts { include_windows: true, include_other_users: false, min_age_hours: DEFAULT_MIN_AGE_HOURS }
+        CleanOpts { include_windows: true, include_other_users: false, min_age_hours: DEFAULT_MIN_AGE_HOURS, all: false }
     }
 }
 
@@ -72,8 +76,16 @@ impl CleanOpts {
         if expert {
             CleanOpts { min_age_hours: self.min_age_hours.max(1), ..self }
         } else {
-            CleanOpts::default()
+            CleanOpts { all: self.all, ..CleanOpts::default() }
         }
+    }
+    /// Age limit handed to the walker: 0 = none ("Delete all temp files").
+    pub fn age_hours(self) -> u32 {
+        if self.all { 0 } else { self.min_age_hours.max(1) }
+    }
+    /// "files changed in the last 24 hours are left alone" / "no age limit".
+    pub fn age_text(self) -> String {
+        if self.all { "no age limit (delete all)".into() } else { format!("files changed in the last {} are left alone", age_label(self.min_age_hours)) }
     }
 }
 
@@ -415,6 +427,7 @@ impl Walk<'_> {
 }
 
 /// Scan (`delete == false`) or clean (`delete == true`) one root. The root itself is never removed.
+/// `min_age_hours == 0` means no age limit ("Delete all temp files"); everything else is the same.
 pub fn walk_root(root: &Path, min_age_hours: u32, now: SystemTime, exclude: &[PathBuf], delete: bool) -> Result<Stats, String> {
     root_ok(root)?;
     let md = std::fs::symlink_metadata(root).map_err(|e| e.to_string())?;
@@ -425,10 +438,110 @@ pub fn walk_root(root: &Path, min_age_hours: u32, now: SystemTime, exclude: &[Pa
     // directly in the root). An app folder above the root does not stop the root being cleaned.
     let exclude: Vec<PathBuf> = exclude.iter().filter(|e| strictly_inside(e, root)).cloned().collect();
     let exclude = &exclude[..];
-    let cutoff = now.checked_sub(Duration::from_secs(u64::from(min_age_hours.max(1)) * 3600)).unwrap_or(SystemTime::UNIX_EPOCH);
+    let cutoff = if min_age_hours == 0 {
+        // No age limit. Files with an unknown time are still left alone (is_recent treats them as new).
+        now + Duration::from_secs(3650 * 24 * 3600)
+    } else {
+        now.checked_sub(Duration::from_secs(u64::from(min_age_hours) * 3600)).unwrap_or(SystemTime::UNIX_EPOCH)
+    };
     let mut st = Stats::default();
     Walk { root, cutoff, exclude, delete }.dir(root, 0, &mut st);
     Ok(st)
+}
+
+/// Browser cache folders: same walker (no links followed, root kept, files in use skipped), no age limit.
+/// The caller (browsers.rs) checks the folder is a known cache folder first.
+pub(crate) fn walk_cache(root: &Path, delete: bool) -> Result<Stats, String> {
+    let md = std::fs::symlink_metadata(root).map_err(|e| e.to_string())?;
+    if is_link(&md) {
+        return Err("is a link or junction (not followed)".into());
+    }
+    if !md.is_dir() {
+        return Err("not a folder".into());
+    }
+    let cutoff = SystemTime::now() + Duration::from_secs(3650 * 24 * 3600);
+    let mut st = Stats::default();
+    Walk { root, cutoff, exclude: &[], delete }.dir(root, 0, &mut st);
+    Ok(st)
+}
+
+pub(crate) fn path_is_link(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).map(|m| is_link(&m)).unwrap_or(false)
+}
+
+// ---------------------------------------------------------------- installers that resume after a restart
+
+/// Top-level items inside a temp root that a RunOnce command points into (an installer that resumes
+/// from %TEMP% after a restart). Matching is case-insensitive; the real on-disk name is returned.
+pub fn keeps_from_commands(cmds: &[String], roots: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = vec![];
+    for r in roots {
+        // Full path, plus the tail, so 8.3 short names (C:\\Users\\LONGNA~1\\...) and %TEMP%-style forms match too.
+        // Matching too much only keeps more, which is the safe side.
+        let full = format!("{}\\", norm_key(&display_path(r).to_string()));
+        let mut keys = vec![full.clone()];
+        for tail in ["\\appdata\\local\\temp\\", "\\windows\\temp\\"] {
+            if full.ends_with(tail) {
+                keys.push(tail.to_string());
+            }
+        }
+        for c in cmds {
+            let lc = c.replace('/', "\\").to_lowercase();
+            for key in &keys {
+            let mut from = 0;
+            while let Some(i) = lc[from..].find(key.as_str()) {
+                let start = from + i + key.len();
+                let rest = &lc[start..];
+                let end = rest.find(['\\', '"', '\'']).unwrap_or(rest.len());
+                let name = rest[..end].trim_end();
+                // A bare file name with arguments after it ("setup.exe /resume"): keep up to the first space after an extension.
+                let name = match name.find(".exe ").or_else(|| name.find(".cmd ")).or_else(|| name.find(".bat ")).or_else(|| name.find(".msi ")) {
+                    Some(j) => &name[..j + 4],
+                    None => name,
+                };
+                if !name.is_empty() {
+                    if let Ok(rd) = std::fs::read_dir(r) {
+                        for e in rd.flatten() {
+                            if e.file_name().to_string_lossy().to_lowercase() == name {
+                                let p = r.join(e.file_name());
+                                if !out.contains(&p) {
+                                    out.push(p);
+                                }
+                            }
+                        }
+                    }
+                }
+                from = start;
+            }
+            }
+        }
+    }
+    out
+}
+
+/// Commands in RunOnce (machine and this user). Read-only.
+pub fn runonce_commands() -> Vec<String> {
+    #[cfg(windows)]
+    {
+        use winreg::enums::*;
+        let mut v = vec![];
+        for (hive, sub) in [
+            (HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce"),
+            (HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce"),
+            (HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\RunOnce"),
+        ] {
+            if let Ok(k) = winreg::RegKey::predef(hive).open_subkey_with_flags(sub, KEY_READ) {
+                for (_, val) in k.enum_values().flatten() {
+                    v.push(crate::sys::expand_env(&val.to_string()));
+                }
+            }
+        }
+        v
+    }
+    #[cfg(not(windows))]
+    {
+        vec![]
+    }
 }
 
 // ---------------------------------------------------------------- roots
@@ -516,7 +629,12 @@ pub fn roots(o: CleanOpts) -> (Vec<Root>, Vec<(String, String)>) {
 
 fn run(log: &mut Log, o: CleanOpts, delete: bool, expert: bool) -> Report {
     let (roots, refused) = roots(o);
-    let exclude = exclusions();
+    let mut exclude = exclusions();
+    let keeps = keeps_from_commands(&runonce_commands(), &roots.iter().map(|r| r.path.clone()).collect::<Vec<_>>());
+    for k in &keeps {
+        log.w(Lvl::Skip, format!("{} : left alone — an installer is set to resume from here after a restart (RunOnce)", display_path(k)));
+    }
+    exclude.extend(keeps);
     let now = SystemTime::now();
     let mut results = vec![];
     for (label, why) in &refused {
@@ -528,7 +646,7 @@ fn run(log: &mut Log, o: CleanOpts, delete: bool, expert: bool) -> Report {
     let preview_only = delete && !cfg!(windows);
     for r in roots {
         let started = std::time::Instant::now();
-        match walk_root(&r.path, o.min_age_hours, now, &exclude, delete && !preview_only) {
+        match walk_root(&r.path, o.age_hours(), now, &exclude, delete && !preview_only) {
             Ok(st) => {
                 let shown = r.shown();
                 if delete && !preview_only {
@@ -550,16 +668,19 @@ fn run(log: &mut Log, o: CleanOpts, delete: bool, expert: bool) -> Report {
                         }
                     }
                 } else {
-                    log.w(Lvl::Info, format!("{} [{shown}] : {} files ({}) older than {}", r.label, fmt_n(st.eligible_files), fmt_bytes(st.eligible_bytes), age_label(o.min_age_hours)));
+                    let age = if o.all { "(all, any age)".to_string() } else { format!("older than {}", age_label(o.min_age_hours)) };
+                    log.w(Lvl::Info, format!("{} [{shown}] : {} files ({}) {age}", r.label, fmt_n(st.eligible_files), fmt_bytes(st.eligible_bytes)));
                 }
-                if st.recent_files > 0 {
+                if st.recent_files > 0 && o.all {
+                    log.w(Lvl::Skip, format!("{} : {} files with an unknown date ({}) — left alone", r.label, fmt_n(st.recent_files), fmt_bytes(st.recent_bytes)));
+                } else if st.recent_files > 0 {
                     log.w(Lvl::Skip, format!("{} : {} newer files ({}) changed in the last {} — left alone", r.label, fmt_n(st.recent_files), fmt_bytes(st.recent_bytes), age_label(o.min_age_hours)));
                 }
                 if st.links > 0 {
                     log.w(Lvl::Skip, format!("{} : {} links / junctions not followed", r.label, fmt_n(st.links)));
                 }
                 if st.excluded > 0 {
-                    log.w(Lvl::Skip, format!("{} : {} items left alone because this app is running from there", r.label, fmt_n(st.excluded)));
+                    log.w(Lvl::Skip, format!("{} : {} items left alone (this app runs from there, or an installer resumes from there after a restart)", r.label, fmt_n(st.excluded)));
                 }
                 if st.unreadable > 0 {
                     let m = format!("{} : {} folders or items could not be read", r.label, fmt_n(st.unreadable));
@@ -579,7 +700,7 @@ fn run(log: &mut Log, o: CleanOpts, delete: bool, expert: bool) -> Report {
 
 /// Read-only. Counts what a clean would delete.
 pub fn scan(log: &mut Log, o: CleanOpts, expert: bool) -> Report {
-    log.w(Lvl::Info, format!("Scanning temp folders (read-only). Files changed in the last {} are left alone.", age_label(o.min_age_hours)));
+    log.w(Lvl::Info, format!("Scanning temp folders (read-only), {}. Only the standard Windows temp folders are looked at.", o.age_text()));
     let r = run(log, o, false, expert);
     let t = r.total();
     log.w(Lvl::Info, format!("Scan: {} files ({}) can be cleaned.", fmt_n(t.eligible_files), fmt_bytes(t.eligible_bytes)));
@@ -589,7 +710,11 @@ pub fn scan(log: &mut Log, o: CleanOpts, expert: bool) -> Report {
 
 /// Deletes (no Recycle Bin, no undo). Walks the folders again; the earlier scan is only a preview.
 pub fn clean(log: &mut Log, o: CleanOpts, expert: bool) -> Report {
-    log.w(Lvl::Info, format!("Cleaning temp folders. Files changed in the last {} and files in use are left alone.", age_label(o.min_age_hours)));
+    if o.all {
+        log.w(Lvl::Info, "Delete all temp files: everything inside the standard Windows temp folders, any age. Files in use are left alone. Nothing outside these folders is touched.");
+    } else {
+        log.w(Lvl::Info, format!("Cleaning temp folders. Files changed in the last {} and files in use are left alone.", age_label(o.min_age_hours)));
+    }
     let r = run(log, o, true, expert);
     let t = r.total();
     let lf = t.locked_files();
@@ -901,6 +1026,360 @@ pub fn cancel_pending(log: &mut Log) {
     log.done("Scheduled temp cleanup cancelled");
 }
 
+// ---------------------------------------------------------------- delete all temp files at the next startup
+
+/// One-shot SYSTEM task that runs `<exe> --boot-temp-clean --root <folder>... [--keep <path>...]` when
+/// Windows starts (before you sign in, so tray apps have not opened their temp files yet), then deletes itself.
+/// The folders are fixed when you schedule it (your own %TEMP% is resolved now, not SYSTEM's) and are
+/// written into the task's own command line, which only administrators can change.
+pub const BOOT_FLAG: &str = "--boot-temp-clean";
+pub const BOOT_TASK_PATH: &str = r"\Win10Tweaks\";
+pub const BOOT_TASK_NAME: &str = "Win10Tweaks-BootTempClean";
+/// The exe the task runs: always a copy in Program Files (admin-only write), never a user-writable file.
+pub const BOOT_EXE_NAME: &str = "Tweakinator5000-bootclean.exe";
+
+fn boot_path() -> PathBuf {
+    crate::ops::root_dir().join("tempclean-boot.json")
+}
+
+fn boot_last_path() -> PathBuf {
+    crate::ops::root_dir().join("tempclean-boot-last.json")
+}
+
+pub fn boot_exe() -> PathBuf {
+    PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into())).join("Win10Tweaks").join(BOOT_EXE_NAME)
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct BootInfo {
+    pub scheduled_at: String,
+    pub roots: Vec<String>,
+    pub keeps: Vec<String>,
+    /// Set by the startup run.
+    pub ran_at: Option<String>,
+    pub deleted_files: usize,
+    pub deleted_bytes: u64,
+    pub deleted_dirs: usize,
+    pub locked_files: usize,
+    pub locked_bytes: u64,
+    pub refused: Vec<String>,
+}
+
+fn strs(v: &Value, k: &str) -> Vec<String> {
+    v.get(k).and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|s| s.as_str().map(String::from)).collect()).unwrap_or_default()
+}
+
+pub fn boot_status() -> Option<BootInfo> {
+    let raw = std::fs::read_to_string(boot_path()).ok()?;
+    let v: Value = serde_json::from_str(raw.trim_start_matches('\u{feff}')).ok()?;
+    let n = |k: &str| v.get(k).and_then(|x| x.as_u64()).unwrap_or(0);
+    Some(BootInfo {
+        scheduled_at: v.get("scheduled_at").and_then(|x| x.as_str()).unwrap_or("").into(),
+        roots: strs(&v, "roots"),
+        keeps: strs(&v, "keeps"),
+        ran_at: v.get("ran_at").and_then(|x| x.as_str()).map(String::from),
+        deleted_files: n("deleted_files") as usize,
+        deleted_bytes: n("deleted_bytes"),
+        deleted_dirs: n("deleted_dirs") as usize,
+        locked_files: n("locked_files") as usize,
+        locked_bytes: n("locked_bytes"),
+        refused: strs(&v, "refused"),
+    })
+}
+
+fn save_boot(b: &BootInfo) -> std::io::Result<()> {
+    let _ = std::fs::create_dir_all(crate::ops::root_dir());
+    let v = json!({
+        "note": "Delete all temp files at the next startup (Tweakinator 5000). One-shot SYSTEM task \\Win10Tweaks\\Win10Tweaks-BootTempClean; only these standard temp folders are touched.",
+        "scheduled_at": b.scheduled_at,
+        "roots": b.roots,
+        "keeps": b.keeps,
+        "ran_at": b.ran_at,
+        "deleted_files": b.deleted_files,
+        "deleted_bytes": b.deleted_bytes,
+        "deleted_dirs": b.deleted_dirs,
+        "locked_files": b.locked_files,
+        "locked_bytes": b.locked_bytes,
+        "refused": b.refused,
+    });
+    std::fs::write(boot_path(), serde_json::to_string_pretty(&v).unwrap_or_default())
+}
+
+/// After the startup run: keep the record as tempclean-boot-last.json and stop showing it.
+pub fn dismiss_boot() {
+    let _ = std::fs::rename(boot_path(), boot_last_path());
+    remove_boot_exe(None);
+}
+
+fn remove_boot_exe(log: Option<&mut Log>) {
+    let exe = boot_exe();
+    let me = std::env::current_exe().ok().and_then(|p| canon(&p));
+    let running_it = me.is_some_and(|m| canon(&exe).is_some_and(|e| e == m));
+    if exe.exists() && !running_it && std::fs::remove_file(&exe).is_ok() {
+        if let Some(l) = log {
+            l.w(Lvl::Set, format!("{} : present -> deleted", display_path(&exe)));
+        }
+        let _ = std::fs::remove_dir(exe.parent().unwrap()); // only if empty
+    }
+}
+
+/// Command-line arguments for the task (each path in double quotes).
+pub fn boot_args(roots: &[PathBuf], keeps: &[PathBuf]) -> String {
+    let mut a = vec![BOOT_FLAG.to_string()];
+    for r in roots {
+        a.push(format!("--root \"{}\"", display_path(r)));
+    }
+    for k in keeps {
+        a.push(format!("--keep \"{}\"", display_path(k)));
+    }
+    a.join(" ")
+}
+
+/// (roots, keeps) from the startup command line.
+pub fn parse_boot_args(args: &[String]) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let (mut roots, mut keeps) = (vec![], vec![]);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--root" => roots.extend(it.next().map(PathBuf::from)),
+            "--keep" => keeps.extend(it.next().map(PathBuf::from)),
+            _ => {}
+        }
+    }
+    (roots, keeps)
+}
+
+/// A startup root must be exactly %SystemRoot%\Temp or the standard AppData\Local\Temp of a real
+/// profile on this PC (ProfileList). Anything else is refused, whatever the command line says.
+fn boot_root_allowed(c: &Path, allowed: &[PathBuf]) -> Result<(), String> {
+    root_ok(c)?;
+    let k = norm_key(&display_path(c));
+    if allowed.iter().any(|a| norm_key(&display_path(a)) == k) {
+        Ok(())
+    } else {
+        Err("not a standard Windows temp folder on this PC".into())
+    }
+}
+
+fn allowed_boot_roots() -> Vec<PathBuf> {
+    let mut v = vec![];
+    #[cfg(windows)]
+    {
+        let win = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        v.extend(canon(&PathBuf::from(win).join("Temp")));
+        for (_, p) in crate::sys::profile_temp_dirs() {
+            v.extend(canon(&p));
+        }
+    }
+    #[cfg(not(windows))]
+    v.extend(canon(&std::env::temp_dir()));
+    v
+}
+
+/// What the startup task would clean for these options (for the confirm window). Read-only.
+pub fn boot_preview(o: CleanOpts) -> (Vec<Root>, Vec<(String, String)>, Vec<PathBuf>) {
+    let (roots, refused) = roots(o);
+    let keeps = keeps_from_commands(&runonce_commands(), &roots.iter().map(|r| r.path.clone()).collect::<Vec<_>>());
+    (roots, refused, keeps)
+}
+
+/// Schedules "Delete all temp files" for the next startup.
+pub fn schedule_boot(log: &mut Log, o: CleanOpts) {
+    let o = CleanOpts { all: true, ..o };
+    let (roots, refused, keeps) = boot_preview(o);
+    for (label, why) in &refused {
+        log.w(Lvl::Skip, format!("{label} : not used — {why}"));
+    }
+    if roots.is_empty() {
+        log.w(Lvl::Warn, "No standard temp folder found; nothing scheduled.");
+        log.done("Nothing scheduled");
+        return;
+    }
+    for k in &keeps {
+        log.w(Lvl::Skip, format!("{} : will be left alone — an installer is set to resume from here after a restart (RunOnce)", display_path(k)));
+    }
+    let paths: Vec<PathBuf> = roots.iter().map(|r| r.path.clone()).collect();
+    let args = boot_args(&paths, &keeps);
+    let exe = boot_exe();
+    #[cfg(windows)]
+    {
+        let Some(me) = std::env::current_exe().ok() else {
+            log.w(Lvl::Error, "Delete all at next startup: could not find this app's exe.");
+            log.done("Not scheduled");
+            return;
+        };
+        let _ = std::fs::create_dir_all(exe.parent().unwrap());
+        if let Err(e) = std::fs::copy(&me, &exe) {
+            log.w(Lvl::Error, format!("Delete all at next startup: could not copy the app to {} ({e}). Nothing was scheduled.", display_path(&exe)));
+            log.done("Not scheduled");
+            return;
+        }
+        log.w(Lvl::Set, format!("{} : copied (the startup task runs this admin-only copy, never a user-writable file)", display_path(&exe)));
+        let (ok, out) = crate::sys::ps(&format!(
+            "$a=New-ScheduledTaskAction -Execute {exe} -Argument {args}; \
+             $t=New-ScheduledTaskTrigger -AtStartup; \
+             $p=New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\\SYSTEM' -LogonType ServiceAccount -RunLevel Highest; \
+             $s=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 30); \
+             Register-ScheduledTask -TaskName '{BOOT_TASK_NAME}' -TaskPath '{BOOT_TASK_PATH}' -Action $a -Trigger $t -Principal $p -Settings $s -Description 'Tweakinator 5000: delete all files in the standard Windows temp folders once at the next startup, then remove this task' -Force | Out-Null",
+            exe = crate::sys::ps_quote(&display_path(&exe)),
+            args = crate::sys::ps_quote(&args),
+        ));
+        if !ok {
+            log.w(Lvl::Error, format!("Delete all at next startup: could not create the startup task ({}).", out.lines().next().unwrap_or("")));
+            remove_boot_exe(Some(log));
+            log.done("Not scheduled");
+            return;
+        }
+    }
+    let b = BootInfo {
+        scheduled_at: chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(),
+        roots: paths.iter().map(|p| display_path(p)).collect(),
+        keeps: keeps.iter().map(|p| display_path(p)).collect(),
+        ..Default::default()
+    };
+    if let Err(e) = save_boot(&b) {
+        log.w(Lvl::Warn, format!("Could not save {}: {e}", display_path(&boot_path())));
+    }
+    log.w(Lvl::Set, format!("Task {BOOT_TASK_PATH}{BOOT_TASK_NAME} : <absent> -> runs once at the next startup as SYSTEM ({} {args})", display_path(&exe)));
+    for r in &roots {
+        log.w(Lvl::Info, format!("At startup: delete everything inside {} — {}", r.shown(), r.label));
+    }
+    log.w(Lvl::Info, "Nothing else is touched. Nothing happens until you restart. You can cancel from the Clean temp files card.");
+    if !cfg!(windows) {
+        log.w(Lvl::Info, "UI preview on Linux: no task was created.");
+    }
+    log.done("Delete all temp files scheduled for the next startup");
+}
+
+/// Removes the startup task and the staged exe, and forgets the record.
+pub fn cancel_boot(log: &mut Log) {
+    #[cfg(windows)]
+    {
+        let (_, out) = crate::sys::ps(&format!(
+            "$t=Get-ScheduledTask -TaskPath '{BOOT_TASK_PATH}' -TaskName '{BOOT_TASK_NAME}' -ErrorAction SilentlyContinue; if($t){{ Unregister-ScheduledTask -TaskPath '{BOOT_TASK_PATH}' -TaskName '{BOOT_TASK_NAME}' -Confirm:$false; 'removed' }} else {{ 'absent' }}"
+        ));
+        if out.trim().ends_with("removed") {
+            log.w(Lvl::Set, format!("Task {BOOT_TASK_PATH}{BOOT_TASK_NAME} : registered -> removed"));
+        } else if out.trim().ends_with("absent") {
+            log.w(Lvl::Skip, format!("Task {BOOT_TASK_PATH}{BOOT_TASK_NAME} : not registered"));
+        } else {
+            log.w(Lvl::Error, format!("Cancel startup cleanup: could not remove the task ({}). It is still set to run.", out.lines().next().unwrap_or("")));
+            log.done("Cancel failed");
+            return;
+        }
+    }
+    remove_boot_exe(Some(log));
+    let _ = std::fs::remove_file(boot_path());
+    log.w(Lvl::Set, "Delete all temp files at next startup : scheduled -> cancelled");
+    log.done("Startup temp cleanup cancelled");
+}
+
+/// Headless entry for the startup task (no window). Runs as SYSTEM.
+pub fn boot_main(args: &[String]) {
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let mut log = Log::new(tx, "TempBootClean");
+    let (roots, mut keeps) = parse_boot_args(args);
+    let rec = boot_status();
+    let mut b = match rec {
+        Some(b) if b.ran_at.is_none() => b,
+        _ => {
+            log.w(Lvl::Info, "No pending startup cleanup on record (cancelled or already done); nothing deleted.");
+            boot_finish(&mut log);
+            return;
+        }
+    };
+    log.w(Lvl::Info, "Delete all temp files at startup: everything inside the standard Windows temp folders, any age. Files in use are left alone. Nothing outside these folders is touched.");
+    let allowed = allowed_boot_roots();
+    let mut exclude = exclusions();
+    let mut ok_roots = vec![];
+    for r in &roots {
+        let Some(c) = canon(r) else {
+            log.w(Lvl::Skip, format!("{} : not found — skipped", display_path(r)));
+            continue;
+        };
+        match boot_root_allowed(&c, &allowed) {
+            Ok(()) => ok_roots.push(c),
+            Err(e) => {
+                log.w(Lvl::Warn, format!("{} : refused — {e}", display_path(&c)));
+                b.refused.push(format!("{} — {e}", display_path(&c)));
+            }
+        }
+    }
+    keeps.extend(keeps_from_commands(&runonce_commands(), &ok_roots));
+    exclude.extend(keeps.iter().filter_map(|k| canon(k)));
+    let now = SystemTime::now();
+    let mut t = Stats::default();
+    for r in &ok_roots {
+        match walk_root(r, 0, now, &exclude, cfg!(windows)) {
+            Ok(st) => {
+                log.w(Lvl::Set, format!("[{}] : {} files ({}) -> deleted, {} empty folders removed", display_path(r), fmt_n(st.deleted_files), fmt_bytes(st.deleted_bytes), fmt_n(st.deleted_dirs)));
+                if st.locked_files() > 0 {
+                    log.w(Lvl::Skip, format!("[{}] : {} files in use at startup ({}) left alone", display_path(r), fmt_n(st.locked_files()), fmt_bytes(st.locked_bytes)));
+                }
+                for (i, l) in st.locked.iter().enumerate() {
+                    if i >= MAX_DETAIL_LINES {
+                        log.file_only(Lvl::Skip, format!("… and {} more items not listed", st.locked.len() - MAX_DETAIL_LINES));
+                        break;
+                    }
+                    log.file_only(Lvl::Skip, format!("in use : {}  [{}]", display_path(&l.path), l.reason));
+                }
+                t.add(&st);
+            }
+            Err(e) => log.w(Lvl::Warn, format!("[{}] : skipped — {e}", display_path(r))),
+        }
+    }
+    b.ran_at = Some(chrono::Local::now().format("%Y-%m-%d %H:%M").to_string());
+    b.deleted_files = t.deleted_files;
+    b.deleted_bytes = t.deleted_bytes;
+    b.deleted_dirs = t.deleted_dirs;
+    b.locked_files = t.locked_files();
+    b.locked_bytes = t.locked_bytes;
+    let _ = save_boot(&b);
+    log.w(Lvl::Info, format!("Startup temp cleanup: {} files deleted ({} freed), {} in use and left alone.", fmt_n(t.deleted_files), fmt_bytes(t.deleted_bytes), fmt_n(t.locked_files())));
+    boot_finish(&mut log);
+}
+
+/// The task removes itself; the staged exe is handed to the delete-at-restart list (it is running now).
+fn boot_finish(log: &mut Log) {
+    #[cfg(windows)]
+    {
+        let tn = format!("{BOOT_TASK_PATH}{BOOT_TASK_NAME}");
+        let (ok, out) = crate::sys::run("schtasks.exe", &["/Delete", "/TN", &tn, "/F"]);
+        if ok {
+            log.w(Lvl::Set, format!("Task {tn} : registered -> removed"));
+        } else {
+            log.w(Lvl::Warn, format!("Task {tn} : could not remove ({})", out.lines().next().unwrap_or("")));
+        }
+        if let Ok(me) = std::env::current_exe() {
+            if me.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(BOOT_EXE_NAME)) && delay_delete(&me).is_ok() {
+                log.w(Lvl::Set, format!("{} : -> deleted at the next restart", display_path(&me)));
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = log;
+}
+
+/// Restart Windows in 20 seconds (cancel with shutdown /a). Only after an explicit confirm.
+pub fn restart_pc(log: &mut Log) {
+    #[cfg(windows)]
+    {
+        let (ok, out) = crate::sys::run("shutdown.exe", &["/r", "/t", "20", "/c", "Restarting to delete all temp files. To cancel: shutdown /a"]);
+        if ok {
+            log.w(Lvl::Set, "Restart : scheduled in 20 seconds (cancel with 'shutdown /a')");
+            log.done("Restarting in 20 seconds");
+        } else {
+            log.w(Lvl::Error, format!("Restart could not be started: {out}"));
+            log.done("Restart failed");
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        log.w(Lvl::Info, "UI preview on Linux: no restart.");
+        log.done("Restart (preview)");
+    }
+}
+
 // ---------------------------------------------------------------- tests
 
 #[cfg(test)]
@@ -952,7 +1431,11 @@ mod tests {
         assert_eq!(fmt_n(4812), "4,812");
         assert_eq!(age_label(24), "24 hours");
         assert_eq!(age_label(168), "7 days");
-        assert_eq!(CleanOpts { include_windows: false, include_other_users: true, min_age_hours: 1 }.effective(false), CleanOpts::default());
+        assert_eq!(CleanOpts { include_windows: false, include_other_users: true, min_age_hours: 1, all: false }.effective(false), CleanOpts::default());
+        let all = CleanOpts { all: true, ..CleanOpts::default() };
+        assert_eq!(CleanOpts { include_other_users: true, ..all }.effective(false), all, "Beginner keeps the delete-all choice, nothing else");
+        assert_eq!(all.age_hours(), 0);
+        assert_eq!(CleanOpts::default().age_hours(), 24);
         let d = CleanOpts::default();
         assert!(d.include_windows && !d.include_other_users && d.min_age_hours == 24, "Windows\\Temp is cleaned by default; other accounts are Expert-only");
         assert!(is_standard_user_temp(Path::new("/nonexistent/Users/A/AppData/Local/Temp"), Path::new("/nonexistent/Users/A")));
@@ -1124,5 +1607,62 @@ mod tests {
         }
         assert!(!read_pfro().unwrap().iter().any(|(s, _)| ours.contains(&norm_key(s))));
         let _ = fs::remove_dir_all(root.parent().unwrap());
+    }
+
+    #[test]
+    fn boot_args_roundtrip_and_keeps() {
+        let roots = vec![PathBuf::from(r"C:\Users\A B\AppData\Local\Temp"), PathBuf::from(r"C:\Windows\Temp")];
+        let keeps = vec![PathBuf::from(r"C:\Users\A B\AppData\Local\Temp\setup1")];
+        let a = boot_args(&roots, &keeps);
+        assert!(a.starts_with(BOOT_FLAG));
+        // Split the way Windows does for simple quoted args.
+        let mut v = vec![];
+        let mut cur = String::new();
+        let mut q = false;
+        for ch in a.chars() {
+            match ch {
+                '"' => q = !q,
+                ' ' if !q => {
+                    if !cur.is_empty() {
+                        v.push(std::mem::take(&mut cur));
+                    }
+                }
+                c => cur.push(c),
+            }
+        }
+        v.push(cur);
+        let (r, k) = parse_boot_args(&v);
+        assert_eq!(r, roots);
+        assert_eq!(k, keeps);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn delete_all_and_resume_keep() {
+        let root = tmpdir("all");
+        let now = SystemTime::now();
+        fs::write(root.join("fresh.tmp"), b"new").unwrap();
+        fs::create_dir_all(root.join("SetupResume")).unwrap();
+        fs::write(root.join("SetupResume/setup.exe"), b"x").unwrap();
+        fs::write(root.join("other.exe"), b"y").unwrap();
+        let cmd = format!("\"{}/setupresume/setup.exe\" /resume", root.display()).replace('/', "\\");
+        // On Linux the root uses '/', so compare with the same separators the walker uses.
+        let cmds = vec![cmd.replace('\\', "/")];
+        let keeps = keeps_from_commands(&cmds, std::slice::from_ref(&root));
+        assert_eq!(keeps, vec![root.join("SetupResume")], "{cmds:?}");
+        let s = walk_root(&root, 24, now, &keeps, false).unwrap();
+        assert_eq!(s.eligible_files, 0, "everything is recent with an age limit");
+        let s = walk_root(&root, 0, now, &keeps, true).unwrap();
+        assert_eq!(s.deleted_files, 2, "delete all ignores the age, keeps the resume folder");
+        assert!(root.join("SetupResume/setup.exe").exists());
+        assert!(!root.join("fresh.tmp").exists());
+        let _ = fs::remove_dir_all(root.parent().unwrap());
+    }
+
+    #[test]
+    fn keeps_match_short_names() {
+        let cmds = vec![r"C:\Users\LONGNA~1\AppData\Local\Temp\abc\setup.exe /x".to_string()];
+        // The folder does not exist here, so nothing is returned, but the call must not panic.
+        assert!(keeps_from_commands(&cmds, &[PathBuf::from("/nonexistent/AppData/Local/Temp")]).is_empty());
     }
 }
