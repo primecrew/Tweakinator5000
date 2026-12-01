@@ -6,12 +6,12 @@ Tweakinator 5000 is a small Windows 10 and Windows 11 utility from **PrimeCrew S
 
 ## Download
 
-Get the latest files from the **[Releases page](https://github.com/primecrew/Tweakinator5000/releases/latest)** (no GitHub account needed). The current release is **v1.6.4**.
+Get the latest files from the **[Releases page](https://github.com/primecrew/Tweakinator5000/releases/latest)** (no GitHub account needed). The current release is **v1.6.5**.
 
-- **Installer version (recommended)** — [Tweakinator5000-v1.6.4-setup.exe](https://github.com/primecrew/Tweakinator5000/releases/download/v1.6.4/Tweakinator5000-v1.6.4-setup.exe)  
+- **Installer version (recommended)** — [Tweakinator5000-v1.6.5-setup.exe](https://github.com/primecrew/Tweakinator5000/releases/download/v1.6.5/Tweakinator5000-v1.6.5-setup.exe)  
   A normal setup. It adds a Start menu entry under PrimeCrew Software and appears in Add/Remove Programs.
 
-- **Portable version (no install) — [Tweakinator5000-v1.6.4-win64.zip](https://github.com/primecrew/Tweakinator5000/releases/download/v1.6.4/Tweakinator5000-v1.6.4-win64.zip)**  
+- **Portable version (no install) — [Tweakinator5000-v1.6.5-win64.zip](https://github.com/primecrew/Tweakinator5000/releases/download/v1.6.5/Tweakinator5000-v1.6.5-win64.zip)**  
   Unzip anywhere, run `Tweakinator5000.exe`. Nothing gets installed, and you can run it from a USB stick.
 
 Each release also includes a `SHA256SUMS.txt` of the setup and the zip, which the in-app updater checks before installing an update.
