@@ -16,7 +16,7 @@
 ;   Program Files\PrimeCrew Software folder (old layout only) is removed only if it is empty
 ; - Shared PrimeCrew look: the first page and the Ready to Install page say either
 ;   "New installation" (editable "Install to:" path + Browse) or
-;   "Updating existing installation: <app> v<old> → v<new>" with a read-only "Installed in:" path.
+;   "Updating existing installation: <app> v<old> -> v<new>" with a read-only "Installed in:" path.
 ;   An upgrade (found via the uninstall key's DisplayVersion + InstallLocation, and the exe still
 ;   being there) is never moved: the existing path is always used, even if /D= is given.
 ;   The finish page says "Updated to v<new> in <path>" or "Installed v<new> to <path>".
@@ -70,7 +70,7 @@ Var WantDesktop
 Var Upgrade           ; 1 = existing install found (always updated in place)
 Var InstalledVersion  ; DisplayVersion of the existing install
 Var ExistingDir       ; InstallLocation of the existing install (never changed)
-Var Banner            ; "New installation" or "Updating existing installation: … v<old> → v<new>"
+Var Banner            ; "New installation" or "Updating existing installation: … v<old> -> v<new>"
 Var FinishTitle
 Var FinishMsg         ; "Installed v<new> to <path>" or "Updated to v<new> in <path>"
 Var DirEdit
@@ -81,7 +81,7 @@ Var BannerFont
 !define MUI_ABORTWARNING
 !define MUI_COMPONENTSPAGE_SMALLDESC
 !define MUI_FINISHPAGE_TITLE "$FinishTitle"
-!define MUI_FINISHPAGE_TEXT "$FinishMsg$\r$\n$\r$\nStart menu: ${PUBLISHER} › ${APP_NAME}$\r$\n$\r$\nTweaks you already applied were not changed. Click Finish to close Setup."
+!define MUI_FINISHPAGE_TEXT "$FinishMsg$\r$\n$\r$\nStart menu: ${PUBLISHER} > ${APP_NAME}$\r$\n$\r$\nTweaks you already applied were not changed. Click Finish to close Setup."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXE}"
 !define MUI_FINISHPAGE_RUN_TEXT "Start ${APP_NAME} now"
 !define MUI_UNWELCOMEPAGE_TEXT "This will remove ${APP_NAME} from this PC.$\r$\n$\r$\nUninstalling does not revert any tweaks you applied, and does not delete logs, recorded originals, or backups under C:\ProgramData\Win10Tweaks. Revert stays an in-app action. If you want your previous Windows settings back, run the app and click Revert before uninstalling.$\r$\n$\r$\nClick Next to continue."
@@ -265,7 +265,7 @@ FunctionEnd
 
 Function SetTexts
   ${If} $Upgrade == 1
-    StrCpy $Banner "Updating existing installation: ${APP_NAME} v$InstalledVersion → v${APP_VERSION}"
+    StrCpy $Banner "Updating existing installation: ${APP_NAME} v$InstalledVersion -> v${APP_VERSION}"
   ${Else}
     StrCpy $Banner "New installation"
   ${EndIf}
@@ -324,7 +324,7 @@ FunctionEnd
 
 Function LocationPage
   ${If} $Upgrade == 1
-    !insertmacro MUI_HEADER_TEXT "Updating existing installation" "${APP_NAME} v$InstalledVersion → v${APP_VERSION}"
+    !insertmacro MUI_HEADER_TEXT "Updating existing installation" "${APP_NAME} v$InstalledVersion -> v${APP_VERSION}"
   ${Else}
     !insertmacro MUI_HEADER_TEXT "New installation" "${APP_NAME} v${APP_VERSION}"
   ${EndIf}
@@ -368,7 +368,7 @@ Function ReadyPage
   Pop $1
   StrCpy $R9 1
   Call MakeBannerAndPath
-  StrCpy $2 "Start menu: ${PUBLISHER} › ${APP_NAME}"
+  StrCpy $2 "Start menu: ${PUBLISHER} > ${APP_NAME}"
   ${If} ${SectionIsSelected} ${SecDesktop}
     StrCpy $2 "$2$\r$\nDesktop shortcut: yes"
   ${Else}

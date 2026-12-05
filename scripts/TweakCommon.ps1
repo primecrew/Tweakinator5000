@@ -465,6 +465,7 @@ function Get-TweakManifest {
         @('ExplorerGallery', 'HKCU:\Software\Classes\CLSID\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}', 'System.IsPinnedToNameSpaceTree', 'DWord', 0, 'BestEffort', 22000),
         @('AccountNags', $adv, 'Start_AccountNotifications', 'DWord', 0, 'Core', 22000),
         @('AccountNags', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Notifications\Settings\Windows.SystemToast.BackupReminder', 'Enabled', 'DWord', 0, 'Core'),
+        @('LocalAccount', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', 'NoConnectedUser', 'DWord', 1, 'Core'),
         @('Recall', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', 'AllowRecallEnablement', 'DWord', 0, 'Core', 22000),
         @('Recall', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', 'DisableAIDataAnalysis', 'DWord', 1, 'Core', 22000),
         @('Recall', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', 'DisableClickToDo', 'DWord', 1, 'Core', 22000)

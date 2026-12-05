@@ -6,12 +6,12 @@ Tweakinator 5000 is a small Windows 10 and Windows 11 utility from **PrimeCrew S
 
 ## Download
 
-Get the latest files from the **[Releases page](https://github.com/primecrew/Tweakinator5000/releases/latest)** (no GitHub account needed). The current release is **v1.6.5**.
+Get the latest files from the **[Releases page](https://github.com/primecrew/Tweakinator5000/releases/latest)** (no GitHub account needed). The current release is **v2.0.0**.
 
-- **Installer version (recommended)** — [Tweakinator5000-v1.6.5-setup.exe](https://github.com/primecrew/Tweakinator5000/releases/download/v1.6.5/Tweakinator5000-v1.6.5-setup.exe)  
+- **Installer version (recommended)** — [Tweakinator5000-v2.0.0-setup.exe](https://github.com/primecrew/Tweakinator5000/releases/download/v2.0.0/Tweakinator5000-v2.0.0-setup.exe)  
   A normal setup. It adds a Start menu entry under PrimeCrew Software and appears in Add/Remove Programs.
 
-- **Portable version (no install) — [Tweakinator5000-v1.6.5-win64.zip](https://github.com/primecrew/Tweakinator5000/releases/download/v1.6.5/Tweakinator5000-v1.6.5-win64.zip)**  
+- **Portable version (no install) — [Tweakinator5000-v2.0.0-win64.zip](https://github.com/primecrew/Tweakinator5000/releases/download/v2.0.0/Tweakinator5000-v2.0.0-win64.zip)**  
   Unzip anywhere, run `Tweakinator5000.exe`. Nothing gets installed, and you can run it from a USB stick.
 
 Each release also includes a `SHA256SUMS.txt` of the setup and the zip, which the in-app updater checks before installing an update.
@@ -27,13 +27,22 @@ The installer says plainly what it is about to do. A **new installation** shows 
 | New installation | Updating an existing installation |
 |---|---|
 | ![New installation page with an editable Install to path and Browse button](docs/screenshots/10-installer-new.png) | ![Updating existing installation banner with a read-only Installed in path](docs/screenshots/12-installer-update.png) |
-| ![Installation complete: Installed v1.5.3 to the chosen path](docs/screenshots/11-installer-new-finish.png) | ![Update complete: Updated to v1.5.3 in the existing path](docs/screenshots/14-installer-update-finish.png) |
+| ![Installation complete: Installed v2.0.0 to the chosen path](docs/screenshots/11-installer-new-finish.png) | ![Update complete: Updated to v2.0.0 in the existing path](docs/screenshots/14-installer-update-finish.png) |
 
 **Portable details:** unzip and run `Tweakinator5000.exe` from any folder (for example `C:\Apps\Tweakinator5000\` or a USB stick). An in-app update of an older portable copy downloads the new exe name, renames `PrimeCrewTweakinator5000.exe` to `.old`, and starts `Tweakinator5000.exe`.
 
 **Uninstall:** use Add/Remove Programs or `uninstall.exe` in the install folder. Uninstalling removes the app, its Start menu shortcut, and the Add/Remove Programs entry. It does **not** revert any tweaks you applied, and it does **not** delete logs, recorded originals, or backups under `C:\ProgramData\Win10Tweaks`. Revert stays an in-app action: if you want your previous Windows settings back, run the app and click **Revert** before uninstalling. The uninstaller also shows this note. The **PrimeCrew Software** Start menu folder is removed only if it is empty. For an older install that lives in `C:\Program Files\PrimeCrew Software\`, that parent folder is removed only if it is empty (other PrimeCrew Software apps may be there).
 
 **Compatibility:** state, logs and backups stay under `C:\ProgramData\Win10Tweaks\` (logs in `Logs\`, state in `state.json`, UI prefs in `ui.json`, temporary-allow state in `tempallow.json`, temp files scheduled for the next restart in `tempclean-pending.json`). Scheduled task and firewall rule names still use the `Win10Tweaks-*` prefix, so this release continues to manage tweaks applied by earlier builds. Version history is in [CHANGELOG.md](CHANGELOG.md).
+
+## Documentation
+
+Guides that also appear in **Help** (F1) live under [docs/](docs/README.md):
+
+- [Keep this a local account](docs/keep-local-account.md)
+- [Installing Windows 11 with a local account](docs/install-windows-11-local-account.md) (December 2026)
+- [PowerShell kit](scripts/README.md)
+- [Installer notes](installer/README.md)
 
 ## What it is
 
@@ -57,7 +66,7 @@ The OneDrive removal wizard, **Clean temp files**, **Clean browser cache**, and 
 - Protected tasks under `\Microsoft\Windows\WaaSMedic\`, `\UpdateOrchestrator\` and `\WindowsUpdate\` are disabled, using a temporary SYSTEM task `\Win10Tweaks\Win10Tweaks-SysHelper` when an administrator is refused.
 - Outbound firewall rules `Win10Tweaks-NoWU-{wuauserv,UsoSvc,WaaSMedicSvc,uhssvc}`.
 
-Side effects: no cumulative or consumer-ESU patches, no Store installs or updates, no Features on Demand / .NET 3.5 installs, Defender definitions not via Windows Update (use `Update-MpSignature -UpdateSource MMPC`), and the Settings ▸ Windows Update page may be blank.
+Side effects: no cumulative or consumer-ESU patches, no Store installs or updates, no Features on Demand / .NET 3.5 installs, Defender definitions not via Windows Update (use `Update-MpSignature -UpdateSource MMPC`), and the Settings > Windows Update page may be blank.
 
 **Temporarily allow updates** lifts only what the Microsoft Store needs: the no-connect and dummy-server policies, the `Win10Tweaks-NoWU-*` firewall rules, and `wuauserv` / `UsoSvc`. `NoAutoUpdate` and the WaaSMedic lock stay, so Windows does not auto-install OS updates in the window. Durations: until you click **Restore update kill**, or 30 / 60 / 120 minutes. State is in `C:\ProgramData\Win10Tweaks\tempallow.json`. A timed allow also registers a one-shot SYSTEM task `\Win10Tweaks\Win10Tweaks-RestoreWUKill`. When the app is running from the installed location, that task points at the installed exe. When it is running as a portable copy, the exe is staged at `C:\Program Files\Win10Tweaks\win10_tweaks.exe` (the same path earlier builds used) so SYSTEM never runs a user-writable file, and a timer created by an older build still fires. **Restore update kill** re-applies Updates exactly like Apply, and clears the task and any staged copy (it never deletes the installed exe).
 
@@ -95,7 +104,7 @@ Policies `TurnOffWindowsCopilot=1` (HKCU and HKLM), hide the taskbar button, dis
 
 Content Delivery Manager values, CloudContent policies, Feeds / widgets / news-and-interests policies, and the taskbar Widgets button. CloudContent Spotlight policies are scoped by Microsoft to Enterprise/Education; on Pro the ContentDeliveryManager values do the real work (Verify may WARN on those policies).
 
-There is no documented registry switch for the Windows 10 lock-screen Weather / Daily Wonder cards (2025+). One-time manual fix: Settings ▸ Personalization ▸ Lock screen → Background = *Windows spotlight* → status/widget app = *None* → Background back to *Picture*.
+There is no documented registry switch for the Windows 10 lock-screen Weather / Daily Wonder cards (2025+). One-time manual fix: Settings > Personalization > Lock screen → Background = *Windows spotlight* → status/widget app = *None* → Background back to *Picture*.
 
 ### Remove Bing and web results from Start search
 
@@ -104,6 +113,34 @@ Stops Start search (and the taskbar search box) showing Bing or other web result
 ### Turn off “Let’s finish setting up your device” prompts
 
 Turns off the SCOOBE (“Let’s finish setting up your device”) prompts on Windows 10 and 11, including the related post-update Windows welcome experience. Related Settings suggestion values stay on the Spotlight card and are not written again here. If the prompt is already on screen, dismiss it; it should stay away after a sign-out, or the next time Windows would have shown it.
+
+### Start account and backup nags (Windows 11)
+
+Stops Start nagging about a Microsoft account, and turns off the Windows Backup reminder toast. Windows 11 only (the card is hidden on Windows 10). `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\Start_AccountNotifications=0`, and the Windows Backup reminder toast (`Windows.SystemToast.BackupReminder\Enabled=0`). See the in-app Help topic.
+
+### Keep this a local account
+
+Stops Settings from adding a Microsoft account or switching this Windows sign-in to one. It sets the official **Accounts: Block Microsoft accounts** policy to **Users can’t add Microsoft accounts** (`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\NoConnectedUser=1`). It does **not** use the stricter value 3, which would also stop existing Microsoft accounts signing in to Windows.
+
+Accounts already linked to a Microsoft account can still sign in to Windows. The Microsoft Store, Xbox, OneDrive, Mail and Office can still sign in per app. No restart is required. The card is on the **Privacy & Clutter** tab, is included in **Apply all**, and works on Windows 10 and Windows 11.
+
+The card also lists the user accounts on this PC and whether each one is a local account or is linked to a Microsoft account. That check never reads the SAM database. A linked email is shown only for the account the app is running as, and only on the card — never in the log.
+
+If this account is already linked, use **Settings > Accounts > Your info > Sign in with a local account instead**, then Apply this tweak. For a clean Windows 11 install that never uses a Microsoft account, see [Installing Windows 11 with a local account](docs/install-windows-11-local-account.md). Full details: [Keep this a local account](docs/keep-local-account.md), or **Help > Keep this a local account** in the app.
+
+![Privacy & Clutter tab, scrolled to Keep this a local account](docs/screenshots/35-tab-privacy-local-account.png)
+
+![Help topic: Keep this a local account](docs/screenshots/33-help-local-account.png)
+
+### Installing Windows 11 with a local account
+
+Windows 11 still supports local accounts; the setup screens (OOBE) have been closing in-setup shortcuts. As of December 2026, the reliable route is [Rufus](https://rufus.ie/): tick both **Remove requirement for an online Microsoft account** and **Create a local account with username**. Microsoft removed the `OOBE\BYPASSNRO` script in 2025, and `start ms-cxh:localonly` is blocked on current builds. Step-by-step: [Installing Windows 11 with a local account](docs/install-windows-11-local-account.md), or the matching in-app Help topic.
+
+![Help topic: Installing Windows 11 with a local account](docs/screenshots/34-help-install-local-account.png)
+
+### Turn off Recall and Click to Do
+
+When Recall or Click to Do is present (typically a Copilot+ PC), this card turns off snapshot saving and Click to Do through the official WindowsAI policies. The card is hidden when those features are not present. A restart is needed to fully remove Recall.
 
 ### SoftwareDistribution cleanup
 
@@ -198,7 +235,7 @@ Restore asks for confirmation, writes the saved values back, and restarts Explor
 
 ![Restore confirmation with a warning that the screen resolution has changed](docs/screenshots/24-deskicons-restore-confirm.png)
 
-The same disclaimer, and these screenshots, are in **Help ▸ Save and restore the desktop icon layout**.
+The same disclaimer, and these screenshots, are in **Help > Save and restore the desktop icon layout**.
 
 ![Help topic for desktop icon layouts, including the F5 disclaimer and screenshots](docs/screenshots/26-help-deskicons.png)
 
@@ -211,11 +248,13 @@ A classic menu bar sits across the top:
 - **Options** — Expert mode (off by default, saved in `ui.json`). Apply-time checkboxes (restore point, policy only, keep Microsoft 365, cleanup override) stay in the Apply options card.
 - **Help** — Help contents (F1), and **About Tweakinator 5000…**
 
-The Help window is resizable, with a topic list on the left and readable text on the right. It covers getting started, the pre-flight check, Clean temp files, Quick fixes (rebuild the icon cache), desktop icon layouts (with screenshots in that topic), every tweak (what it changes, why you might want it, risks, and how to undo it — registry lists are generated from the same catalog the app uses), Temporary allow, the OneDrive wizard step by step, themes, the PowerShell fallback, how to read the log, logs and saved state, uninstalling, and known limits. A small “Help” link on each tweak and in the wizard opens the matching topic.
+The Help window is resizable, with a topic list on the left and readable text on the right. It covers getting started, the pre-flight check, Clean temp files, Clean browser cache, Quick fixes (rebuild the icon cache), desktop icon layouts (with screenshots in that topic), every tweak (what it changes, why you might want it, risks, and how to undo it — registry lists are generated from the same catalog the app uses), keeping a local account, installing Windows 11 with a local account, Temporary allow, the OneDrive wizard step by step, themes, the PowerShell fallback, how to read the log, logs and saved state, uninstalling, and known limits. A small “Help” link on each tweak and in the wizard opens the matching topic. The same guides are also in [docs/](docs/README.md).
 
 Circled question marks (a “?” inside a circle, not a “(?)” label) sit next to settings, actions and wizard steps. Hover for a short explanation; click to open that Help topic. They are shown in Beginner mode and, more quietly, in Expert mode.
 
-The About popup (Help menu only) shows the app icon, the name, the version from the package metadata, “by PrimeCrew Software”, a one-line description, and “Free software. Use at your own risk — read Help ▸ Known limits. Licensed under GPL v3 or later.” See [License](#license). About is no longer listed under Options.
+The About popup (**Help > About Tweakinator 5000…**) shows the app icon, the name, the version (2.0.0 in this release), “Published by PrimeCrew Software”, a clickable link to the GitHub project ([github.com/primecrew/Tweakinator5000](https://github.com/primecrew/Tweakinator5000)), a one-line description of this Windows 10 and Windows 11 toolkit, and “Free software licensed under the GNU General Public License v3 or later (GPL-3.0-or-later). Use at your own risk — read Help > Known limits.” See [License](#license). About is not listed under Options.
+
+![About Tweakinator 5000: version 2.0.0, PrimeCrew Software, GitHub link, GPL-3.0-or-later](docs/screenshots/04-about-popup.png)
 
 ### Pre-flight check, Apply summary, and friendlier logs
 
@@ -229,7 +268,7 @@ The log has a Beginner-mode legend: “'Access denied' followed by SET means Win
 
 ### Themes
 
-**System** (follows Windows; default), **Dark**, **Light**, and **High contrast**, chosen from **View ▸ Theme**. Text size 75–300 % via the header buttons, **Ctrl +/−/0**, or **Ctrl+wheel**. Log font size is separate. Saved in `ui.json`.
+**System** (follows Windows; default), **Dark**, **Light**, and **High contrast**, chosen from **View > Theme**. Text size 75–300 % via the header buttons, **Ctrl +/−/0**, or **Ctrl+wheel**. Log font size is separate. Saved in `ui.json`.
 
 ### PowerShell fallback kit
 
@@ -254,7 +293,7 @@ The same tweaks as scripts in this folder (`Apply-All-Tweaks.ps1` / `.cmd`, `Ver
 
 Downloaded or zip copies may be blocked: `Get-ChildItem -Recurse | Unblock-File`.
 
-Pick tweaks: `-Updates -Notifications -BlockWin11 -Copilot -Spotlight -StartSearch -Scoobe -GodMode -CleanSoftwareDistribution`. Options: `-PolicyOnly`, `-KeepMicrosoft365App`, `-NoRestorePoint`, `-EnableSystemProtection`, `-RegisterReapplyTask`.
+Pick tweaks with category switches, including `-LocalAccount` (keep a local Windows sign-in; see [the kit README](scripts/README.md) for the full list). Options: `-PolicyOnly`, `-KeepMicrosoft365App`, `-NoRestorePoint`, `-EnableSystemProtection`, `-RegisterReapplyTask`. A “no switch” Apply runs the default-on set (cleanup is included unless you pass `-SkipCleanup`).
 
 ## What gets set
 
@@ -285,6 +324,14 @@ Layer 2 – default; skipped with **policy only** / `-PolicyOnly`:
 
 **God Mode** and **SoftwareDistribution cleanup:** as in the feature summary.
 
+**Start account and backup nags** (`scripts\Disable-AccountNags.ps1`, Windows 11): `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\Start_AccountNotifications=0`. `HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Notifications\Settings\Windows.SystemToast.BackupReminder\Enabled=0`.
+
+**Keep this a local account** (`scripts\Set-LocalAccountOnly.ps1`): `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\NoConnectedUser=1`. Value 3 is never written. See [Keep this a local account](docs/keep-local-account.md).
+
+**Recall / Click to Do** (`scripts\Disable-RecallClickToDo.ps1`, when present): `HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsAI\AllowRecallEnablement=0`, `DisableAIDataAnalysis=1`, `DisableClickToDo=1`.
+
+**Windows 11 pin, Start, taskbar and Explorer** (as on the matching cards): pin the installed DisplayVersion; Start on the left; hide taskbar search; classic context menu; hide Task View; Start recommendations off; never combine taskbar buttons (Windows 10, and Windows 11 24H2+); File Explorer opens This PC with compact view and file extensions shown. Opt-in cards (End task, Snap flyout, hide Home/Gallery, zip folders, exclude drivers, pause updates) are documented in in-app Help and have scripts under `scripts\`.
+
 ## Verify
 
 ```powershell
@@ -292,6 +339,7 @@ Layer 2 – default; skipped with **policy only** / `-PolicyOnly`:
 Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate','HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU'
 Get-ItemProperty 'HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot','HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
 Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Feeds'
+Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' | Select-Object NoConnectedUser
 Get-AppxPackage -AllUsers *Copilot*
 Get-Service wuauserv,UsoSvc,WaaSMedicSvc | Select Name,Status,StartType
 Get-ScheduledTask -TaskPath '\Microsoft\Windows\UpdateOrchestrator\' | Select TaskName,State
@@ -342,8 +390,8 @@ Output: `app/target/x86_64-pc-windows-gnullvm/release/Tweakinator5000.exe`.
 Release artifacts:
 
 ```
-Tweakinator5000-v1.6.5-setup.exe
-Tweakinator5000-v1.6.5-win64.zip
+Tweakinator5000-v2.0.0-setup.exe
+Tweakinator5000-v2.0.0-win64.zip
 SHA256SUMS.txt
   Tweakinator5000/Tweakinator5000.exe
   Tweakinator5000/README.md
@@ -357,7 +405,7 @@ Copyright (C) 2026 PrimeCrew Software
 
 Tweakinator 5000 is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version (GPL-3.0-or-later). See [LICENSE](LICENSE) and [COPYRIGHT](COPYRIGHT). Releases v1.5.4 and later are GPL-3.0-or-later; earlier releases (v1.5.3 and before) remain under the MIT License. The installer and the portable zip include both files.
 
-## Sources (fetched November 2026)
+## Sources (fetched November–December 2026)
 
 - https://learn.microsoft.com/en-us/windows/deployment/update/waas-wu-settings (NoAutoUpdate, AUOptions, NoAutoRebootWithLoggedOnUsers; DoNotConnect… needs an intranet server; WUServer / WUStatusServer / UseWUServer)
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-update (ProductVersion, TargetReleaseVersion, SetDisableUXWUAccess, UpdateNotificationLevel)
@@ -383,3 +431,4 @@ Tweakinator 5000 is free software: you can redistribute it and/or modify it unde
 - https://learn.microsoft.com/sharepoint/use-group-policy , https://learn.microsoft.com/sharepoint/files-on-demand-windows , https://learn.microsoft.com/sharepoint/per-machine-installation
 - https://learn.microsoft.com/windows/client-management/mdm/policy-csp-system (DisableOneDriveFileSync)
 - https://support.microsoft.com (search: "Turn off, disable, or uninstall OneDrive", "Back up your folders with OneDrive")
+- https://learn.microsoft.com/en-us/windows/security/threat-protection/security-policy-settings/accounts-block-microsoft-accounts (Accounts: Block Microsoft accounts / NoConnectedUser; values 0, 1 and 3)

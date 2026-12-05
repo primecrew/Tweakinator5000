@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.0.0
+
+A major release that treats Windows 11 as a first-class peer of Windows 10, and adds a first-class way to keep a local account.
+
+### Keep this a local account
+
+- New **Privacy & Clutter** card, on by default and included in **Apply all**, on Windows 10 and Windows 11.
+- Sets the official **Accounts: Block Microsoft accounts** policy to **Users can’t add Microsoft accounts** (`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\NoConnectedUser=1`). The stricter value 3 (which would also block sign-in with existing Microsoft accounts) is never written.
+- Blocks **Settings > Accounts > Your info > Sign in with a Microsoft account instead**, and adding or connecting a Microsoft account through Settings. Accounts already linked can still sign in to Windows. The Microsoft Store, Xbox, OneDrive, Mail and Office can still sign in per app. No restart is required.
+- The card lists user accounts on this PC and whether each one is local or linked (read-only). Detection never reads the SAM database; a linked email is shown only for the running account, and only on the card, never in the log.
+- PowerShell kit: `scripts/Set-LocalAccountOnly.ps1` and `-LocalAccount` on Apply / Revert.
+- In-app Help topics **Keep this a local account** and **Installing Windows 11 with a local account**. The install guide (also in `docs/`) recommends Rufus with both “Remove requirement for an online Microsoft account” and “Create a local account with username” as of December 2026, and notes that Microsoft removed `OOBE\BYPASSNRO` in 2025 and blocks `start ms-cxh:localonly` on current builds.
+
+### Help, About, and documentation
+
+- **Help > About** shows the version (2.0.0), “Published by PrimeCrew Software”, a clickable link to https://github.com/primecrew/Tweakinator5000, Windows 10 and Windows 11 wording, and GPL-3.0-or-later.
+- Menu paths use “>” instead of a triangle glyph that did not render in some fonts.
+- New GitHub-facing guides under `docs/` (index, local-account policy, Windows 11 local-account install), plus `scripts/README.md` and `installer/README.md`. The root README, registry reference and kit switch list are updated for v2.0.0.
+- Installer documentation screenshots retaken so they show Tweakinator 5000 v2.0.0 (not the older PrimeCrew Tweakinator 5000 name).
+
+### Kit
+
+- `Revert-Tweaks.ps1` with no category switch now reverts every unique category in `Get-TweakManifest` (it previously used a stale shorter list, so newer cards were skipped).
+
+
 User-facing history for Tweakinator 5000 (published by PrimeCrew Software).
 
 ## 1.6.5

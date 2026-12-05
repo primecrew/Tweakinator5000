@@ -2,6 +2,7 @@
 //! The UI also builds on Linux (with stubs) so screenshots can be taken under Xvfb.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod accounts;
 mod browsers;
 mod catalog;
 mod help;
@@ -146,6 +147,7 @@ mod gui {
         TabStart,
         TabExplorer,
         TabPrivacy,
+        TabPrivacyLocal,
         TabCleanup,
         TabTools,
         QuickFixConfirm,
@@ -153,6 +155,8 @@ mod gui {
         DeskiconsRestore,
         Help,
         HelpDeskicons,
+        HelpLocalAccount,
+        HelpInstallLocal,
         Tip,
         About,
         Preflight,
@@ -229,6 +233,7 @@ mod gui {
         bc_sel: HashMap<String, bool>,
         bc_ack: bool,
         shot_bc_scroll: bool,
+        shot_local_scroll: bool,
         /// Read-only "already applied?" check (runs in the background).
         check_rx: Option<Receiver<Vec<(Cat, ops::CatCheck)>>>,
         check_started: Option<Instant>,
@@ -347,6 +352,7 @@ mod gui {
                 bc_sel: HashMap::new(),
                 bc_ack: false,
                 shot_bc_scroll: false,
+                shot_local_scroll: false,
                 check_rx: None,
                 check_started: None,
                 check_launched: false,
@@ -913,6 +919,13 @@ mod gui {
                     self.about_open = false;
                     self.confirm = None;
                 }
+                ShotPhase::TabPrivacyLocal => {
+                    self.tab = Tab::PrivacyClutter;
+                    self.help_open = false;
+                    self.about_open = false;
+                    self.confirm = None;
+                    self.shot_local_scroll = true;
+                }
                 ShotPhase::TabCleanup => {
                     self.tab = Tab::Cleanup;
                     self.help_open = false;
@@ -972,6 +985,22 @@ mod gui {
                     self.confirm = None;
                     self.layout_restore = None;
                     self.help_topic = help::ID_DESKICONS;
+                }
+                ShotPhase::HelpLocalAccount => {
+                    self.tab = Tab::PrivacyClutter;
+                    self.help_open = true;
+                    self.about_open = false;
+                    self.shot_tip = false;
+                    self.confirm = None;
+                    self.help_topic = help::ID_LOCALACCOUNT;
+                }
+                ShotPhase::HelpInstallLocal => {
+                    self.tab = Tab::PrivacyClutter;
+                    self.help_open = true;
+                    self.about_open = false;
+                    self.shot_tip = false;
+                    self.confirm = None;
+                    self.help_topic = help::ID_INSTALL_LOCAL;
                 }
                 ShotPhase::Tip => {
                     self.help_open = false;
@@ -1149,6 +1178,7 @@ At line:1 char:1",
                     ShotPhase::TabStart => "17-tab-start-taskbar.png",
                     ShotPhase::TabExplorer => "18-tab-explorer-desktop.png",
                     ShotPhase::TabPrivacy => "19-tab-privacy-clutter.png",
+                    ShotPhase::TabPrivacyLocal => "35-tab-privacy-local-account.png",
                     ShotPhase::TabCleanup => "20-tab-cleanup.png",
                     ShotPhase::TabTools => "21-tab-tools.png",
                     ShotPhase::QuickFixConfirm => "22-quick-fix-icon-cache.png",
@@ -1156,6 +1186,8 @@ At line:1 char:1",
                     ShotPhase::DeskiconsRestore => "24-deskicons-restore-confirm.png",
                     ShotPhase::Help => "02-help-window.png",
                     ShotPhase::HelpDeskicons => "26-help-deskicons.png",
+                    ShotPhase::HelpLocalAccount => "33-help-local-account.png",
+                    ShotPhase::HelpInstallLocal => "34-help-install-local-account.png",
                     ShotPhase::Tip => "03-help-tip.png",
                     ShotPhase::About => "04-about-popup.png",
                     ShotPhase::Preflight => "05-preflight-apply.png",
@@ -1187,13 +1219,16 @@ At line:1 char:1",
                     ShotPhase::Main => ShotPhase::TabStart,
                     ShotPhase::TabStart => ShotPhase::TabExplorer,
                     ShotPhase::TabExplorer => ShotPhase::TabPrivacy,
-                    ShotPhase::TabPrivacy => ShotPhase::TabCleanup,
+                    ShotPhase::TabPrivacy => ShotPhase::TabPrivacyLocal,
+                    ShotPhase::TabPrivacyLocal => ShotPhase::TabCleanup,
                     ShotPhase::TabCleanup => ShotPhase::TabTools,
                     ShotPhase::TabTools => ShotPhase::QuickFixConfirm,
                     ShotPhase::QuickFixConfirm => ShotPhase::DeskiconsCard,
                     ShotPhase::DeskiconsCard => ShotPhase::DeskiconsRestore,
                     ShotPhase::DeskiconsRestore => ShotPhase::HelpDeskicons,
-                    ShotPhase::HelpDeskicons => ShotPhase::Help,
+                    ShotPhase::HelpDeskicons => ShotPhase::HelpLocalAccount,
+                    ShotPhase::HelpLocalAccount => ShotPhase::HelpInstallLocal,
+                    ShotPhase::HelpInstallLocal => ShotPhase::Help,
                     ShotPhase::Help => ShotPhase::Tip,
                     ShotPhase::Tip => ShotPhase::About,
                     ShotPhase::About => ShotPhase::Preflight,
@@ -1222,7 +1257,8 @@ At line:1 char:1",
             let need = match shot.phase {
                 ShotPhase::TempScan => 40,
                 ShotPhase::TabStart | ShotPhase::TabExplorer | ShotPhase::TabPrivacy | ShotPhase::TabCleanup | ShotPhase::TabTools | ShotPhase::QuickFixConfirm | ShotPhase::DeskiconsCard | ShotPhase::DeskiconsRestore => 18,
-                ShotPhase::HelpDeskicons => 28,
+                ShotPhase::HelpDeskicons | ShotPhase::HelpLocalAccount | ShotPhase::HelpInstallLocal => 28,
+                ShotPhase::TabPrivacyLocal => 22,
                 ShotPhase::Preflight | ShotPhase::ApplyAll | ShotPhase::Summary | ShotPhase::TempConfirm | ShotPhase::TempDone => 18,
                 ShotPhase::TempAll | ShotPhase::TempBootConfirm | ShotPhase::TempBootPending | ShotPhase::BrowserScan | ShotPhase::BrowserConfirm | ShotPhase::BrowserDone => 24,
                 _ => 10,
@@ -1281,6 +1317,48 @@ At line:1 char:1",
             }
         }
 
+        fn local_account_status(&self, ui: &mut egui::Ui, expert: bool) {
+            let k = theme::t();
+            ui.add_space(2.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.add_space(26.0);
+                ui.add(egui::Label::new(RichText::new("Blocks Settings > Accounts > Your info > Sign in with a Microsoft account instead, so this Windows sign-in cannot be converted. The Microsoft Store, Xbox and OneDrive can still sign in to the app only. Accounts already linked to a Microsoft account can still sign in to Windows.").small().color(k.muted)).wrap());
+            });
+            let accounts = crate::accounts::list_accounts();
+            if accounts.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_space(26.0);
+                    ui.add(egui::Label::new(RichText::new("No user accounts could be listed (this check never reads the SAM database).").small().color(k.muted)).wrap());
+                });
+                return;
+            }
+            for a in &accounts {
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_space(26.0);
+                    let mut line = a.headline();
+                    // Own linked email is OK on the card, never in the headline helper used for logs.
+                    if a.current {
+                        if let Some(e) = a.email.as_deref() {
+                            if a.kind == crate::accounts::Kind::Microsoft {
+                                line = format!("This account ({}) is linked to a Microsoft account ({}).", a.name, e);
+                            }
+                        }
+                    } else {
+                        line = format!("• {} is {}.", a.name, a.kind.phrase());
+                    }
+                    let color = if a.kind == crate::accounts::Kind::Microsoft { k.warn } else { k.muted };
+                    ui.add(egui::Label::new(RichText::new(line).small().color(color)).wrap());
+                });
+                if a.current && a.kind == crate::accounts::Kind::Microsoft {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.add_space(26.0);
+                        ui.add(egui::Label::new(RichText::new(crate::accounts::SWITCH_TO_LOCAL).small().color(k.muted)).wrap());
+                    });
+                }
+            }
+            let _ = expert;
+        }
+
         fn describe(cats: &[Cat], o: Opts) -> Vec<String> {
             let mut v = vec![];
             for c in cats {
@@ -1309,6 +1387,7 @@ At line:1 char:1",
                     Cat::ExplorerGallery => "unpin Home and Gallery from the Explorer navigation pane".into(),
                     Cat::ZipFolders => "per-user CompressedFolder CLSID override (system zip support is not deleted)".into(),
                     Cat::AccountNags => "Start_AccountNotifications=0; Windows Backup reminder toast off".into(),
+                    Cat::LocalAccount => "NoConnectedUser=1 (block adding or switching this Windows sign-in to a Microsoft account; Store, Xbox and OneDrive can still sign in per app)".into(),
                     Cat::Recall => "AllowRecallEnablement=0, DisableAIDataAnalysis=1, DisableClickToDo=1".into(),
                     _ => String::new(),
                 };
@@ -2139,6 +2218,13 @@ At line:1 char:1",
                                     ui.add_space(26.0);
                                     self.state_tag(ui, c);
                                 });
+                            }
+                            if c == Cat::LocalAccount {
+                                let r = ui.scope(|ui| self.local_account_status(ui, expert)).response;
+                                if self.shot_local_scroll {
+                                    r.scroll_to_me(Some(egui::Align::BOTTOM));
+                                    self.shot_local_scroll = false;
+                                }
                             }
                         }
                         ui.horizontal_wrapped(|ui| {

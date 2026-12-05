@@ -33,6 +33,7 @@ pub const KIT: &[(&str, &str)] = &[
     ("scripts/Hide-ExplorerHomeGallery.ps1", include_str!("../../scripts/Hide-ExplorerHomeGallery.ps1")),
     ("scripts/Disable-ZipFolders.ps1", include_str!("../../scripts/Disable-ZipFolders.ps1")),
     ("scripts/Disable-AccountNags.ps1", include_str!("../../scripts/Disable-AccountNags.ps1")),
+    ("scripts/Set-LocalAccountOnly.ps1", include_str!("../../scripts/Set-LocalAccountOnly.ps1")),
     ("scripts/Disable-RecallClickToDo.ps1", include_str!("../../scripts/Disable-RecallClickToDo.ps1")),
     ("scripts/Clear-SoftwareDistribution.ps1", include_str!("../../scripts/Clear-SoftwareDistribution.ps1")),
     ("scripts/Set-UpdateWindow.ps1", include_str!("../../scripts/Set-UpdateWindow.ps1")),

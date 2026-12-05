@@ -1,9 +1,9 @@
 [package]
 name = "win10_tweaks"
-version = "1.6.5"
+version = "2.0.0"
 authors = ["PrimeCrew Software"]
 edition = "2021"
-description = "Tweakinator 5000 - portable Windows 10 and Windows 11 tweak toolkit (updates, Win11 pin, desktop, Copilot, Spotlight, Start search, setup prompts, God Mode, cleanup, OneDrive wizard, desktop layouts, icon cache quick fix)"
+description = "Tweakinator 5000 - portable Windows 10 and Windows 11 tweak toolkit (updates, Win11 pin, local account, desktop, Copilot, Spotlight, Start search, setup prompts, God Mode, cleanup, OneDrive wizard, desktop layouts, icon cache quick fix)"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/primecrew/Tweakinator5000"
 build = "build.rs"
@@ -22,7 +22,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
 dirs = "6"
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_RemoteDesktop", "Win32_System_WindowsProgramming", "Win32_System_Com", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Authentication_Identity", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_RemoteDesktop", "Win32_System_WindowsProgramming", "Win32_System_Com", "Win32_Storage_FileSystem"] }
 
 [build-dependencies]
 winres = "0.1"

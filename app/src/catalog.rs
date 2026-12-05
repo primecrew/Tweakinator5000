@@ -27,6 +27,8 @@ pub enum Cat {
     ExplorerGallery,
     ZipFolders,
     AccountNags,
+    /// Block adding or switching the Windows sign-in to a Microsoft account (NoConnectedUser=1).
+    LocalAccount,
     Recall,
     /// OneDrive removal wizard only. Deliberately NOT in Cat::ALL: Apply all / Revert all never touch OneDrive.
     OneDrive,
@@ -80,7 +82,7 @@ impl ViewCtx {
 }
 
 impl Cat {
-    pub const ALL: [Cat; 25] = [
+    pub const ALL: [Cat; 26] = [
         Cat::Cleanup,
         Cat::Updates,
         Cat::Notifications,
@@ -105,6 +107,7 @@ impl Cat {
         Cat::Spotlight,
         Cat::Scoobe,
         Cat::AccountNags,
+        Cat::LocalAccount,
         Cat::Recall,
     ];
     /// Name used in state.json "Category" (matches the PowerShell kit).
@@ -134,6 +137,7 @@ impl Cat {
             Cat::ExplorerGallery => "ExplorerGallery",
             Cat::ZipFolders => "ZipFolders",
             Cat::AccountNags => "AccountNags",
+            Cat::LocalAccount => "LocalAccount",
             Cat::Recall => "Recall",
             Cat::OneDrive => "OneDrive",
         }
@@ -164,6 +168,7 @@ impl Cat {
             Cat::ExplorerGallery => "Hide Home and Gallery in Explorer",
             Cat::ZipFolders => "Don't open .zip files as folders",
             Cat::AccountNags => "Start account and backup nags",
+            Cat::LocalAccount => "Keep a local account",
             Cat::Recall => "Turn off Recall and Click to Do",
             Cat::OneDrive => "OneDrive removal",
         }
@@ -194,6 +199,7 @@ impl Cat {
             Cat::ExplorerGallery => "Hide Home and Gallery in the Explorer navigation pane",
             Cat::ZipFolders => "Don't open .zip files as folders in Explorer",
             Cat::AccountNags => "Turn off Start account and Windows Backup reminder nags",
+            Cat::LocalAccount => "Keep this a local account",
             Cat::Recall => "Turn off Recall and Click to Do (when present)",
             Cat::OneDrive => "OneDrive removal (wizard only)",
         }
@@ -203,7 +209,7 @@ impl Cat {
             Cat::Updates | Cat::Notifications | Cat::BlockWin11 | Cat::PinWin11 | Cat::ExcludeDrivers | Cat::PauseUpdates => Tab::Updates,
             Cat::StartSearch | Cat::StartLeft | Cat::TaskbarSearch | Cat::ClassicMenu | Cat::TaskView | Cat::StartReco | Cat::TaskbarCombine | Cat::EndTask | Cat::SnapFlyout => Tab::StartTaskbar,
             Cat::GodMode | Cat::ExplorerThisPC | Cat::ExplorerGallery | Cat::ZipFolders => Tab::ExplorerDesktop,
-            Cat::Copilot | Cat::Spotlight | Cat::Scoobe | Cat::AccountNags | Cat::Recall => Tab::PrivacyClutter,
+            Cat::Copilot | Cat::Spotlight | Cat::Scoobe | Cat::AccountNags | Cat::LocalAccount | Cat::Recall => Tab::PrivacyClutter,
             Cat::Cleanup => Tab::Cleanup,
             Cat::OneDrive => Tab::Tools,
         }
@@ -545,6 +551,8 @@ pub const REG: &[RegItem] = &[
     // Start account nags and Windows Backup reminder toast.
     r!(AccountNags, ADV, "Start_AccountNotifications", Val::D(0), Core, win11),
     r!(AccountNags, r"HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Notifications\Settings\Windows.SystemToast.BackupReminder", "Enabled", Val::D(0), Core),
+    // Keep this a local account: official "Accounts: Block Microsoft accounts" = Users can't add Microsoft accounts.
+    r!(LocalAccount, r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "NoConnectedUser", Val::D(1), Core),
     // Recall and Click to Do (WindowsAI policies). Card is hidden when the features are not present.
     r!(Recall, r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "AllowRecallEnablement", Val::D(0), Core, win11),
     r!(Recall, r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis", Val::D(1), Core, win11),
@@ -1118,6 +1126,9 @@ mod visibility_tests {
         assert_eq!(Cat::StartLeft.tab(), Tab::StartTaskbar);
         assert_eq!(Cat::GodMode.tab(), Tab::ExplorerDesktop);
         assert_eq!(Cat::Scoobe.tab(), Tab::PrivacyClutter);
+        assert_eq!(Cat::LocalAccount.tab(), Tab::PrivacyClutter);
         assert_eq!(Cat::OneDrive.tab(), Tab::Tools);
+        assert!(!Cat::LocalAccount.is_windows_11_only());
+        assert!(Cat::LocalAccount.default_on() && Cat::LocalAccount.has_state());
     }
 }

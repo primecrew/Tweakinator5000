@@ -1416,7 +1416,7 @@ pub fn apply(log: &mut Log, cats: &[Cat], o: Opts) {
             }
             Cat::GodMode => godmode(log),
             Cat::PinWin11 => apply_pin_version(log),
-            Cat::ExcludeDrivers | Cat::PauseUpdates | Cat::StartLeft | Cat::TaskbarSearch | Cat::TaskView | Cat::StartReco | Cat::TaskbarCombine | Cat::EndTask | Cat::SnapFlyout | Cat::ExplorerThisPC | Cat::ExplorerGallery | Cat::AccountNags | Cat::Recall => {
+            Cat::ExcludeDrivers | Cat::PauseUpdates | Cat::StartLeft | Cat::TaskbarSearch | Cat::TaskView | Cat::StartReco | Cat::TaskbarCombine | Cat::EndTask | Cat::SnapFlyout | Cat::ExplorerThisPC | Cat::ExplorerGallery | Cat::AccountNags | Cat::LocalAccount | Cat::Recall => {
                 apply_reg(log, c);
             }
             Cat::ClassicMenu => apply_classic_menu(log),

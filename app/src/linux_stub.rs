@@ -201,6 +201,7 @@ pub mod ops {
             (Cat::Spotlight, mk(27, &[])),
             (Cat::Scoobe, mk(0, &["ScoobeSystemSettingEnabled"])),
             (Cat::AccountNags, mk(0, &["Start_AccountNotifications"])),
+            (Cat::LocalAccount, mk(0, &["NoConnectedUser"])),
             (Cat::Recall, mk(0, &["AllowRecallEnablement"])),
         ]
     }

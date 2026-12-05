@@ -1,0 +1,53 @@
+# PowerShell fallback kit
+
+The same tweaks the Tweakinator 5000 app applies are also available as PowerShell scripts in this folder, with `Apply-All-Tweaks.ps1`, `Verify-Tweaks.ps1` and `Revert-Tweaks.ps1` in the repository root (and at the root of a portable zip or an install). The app can **Export PS kit** or **Copy PowerShell (selected)**.
+
+The scripts are the fallback when you cannot run the GUI. The app applies tweaks natively; it does not shell out to these scripts for Apply / Verify / Revert.
+
+## Run it
+
+Elevated PowerShell, from the folder that contains `Apply-All-Tweaks.ps1`:
+
+```powershell
+# Everything in the default set (a restore point is created first)
+.\Apply-All-Tweaks.ps1
+
+# Dry run
+.\Apply-All-Tweaks.ps1 -WhatIf
+
+# Only the local-account policy
+.\Apply-All-Tweaks.ps1 -LocalAccount
+
+# Read-only PASS / FAIL / WARN for every item in the shared manifest
+.\Verify-Tweaks.ps1
+
+# Undo recorded originals (no switch = every category in the manifest)
+.\Revert-Tweaks.ps1
+.\Revert-Tweaks.ps1 -LocalAccount
+```
+
+You can also double-click `Apply-All-Tweaks.cmd` for a UAC prompt. Downloaded or zip copies may be blocked: `Get-ChildItem -Recurse | Unblock-File`.
+
+Logs and recorded originals go under `C:\ProgramData\Win10Tweaks\` (`Logs\` and `state.json`). That path is unchanged from earlier releases.
+
+## Shared manifest
+
+`TweakCommon.ps1` holds `Get-TweakManifest`: the registry paths, value names and expected data for every registry-backed tweak, including **LocalAccount** (`NoConnectedUser=1`). Apply, Verify and Revert all use that list. A “no switch” Revert walks the unique categories from the manifest, so newly added cards are included automatically.
+
+## Category switches (`Apply-All-Tweaks.ps1`)
+
+Default-on (used when you pass no category switch): `-Updates`, `-Notifications`, `-BlockWin11`, `-Copilot`, `-Spotlight`, `-StartSearch`, `-Scoobe`, `-GodMode`, `-PinWin11`, `-StartLeft`, `-TaskbarSearch`, `-ClassicMenu`, `-TaskView`, `-StartReco`, `-TaskbarCombine`, `-ExplorerThisPC`, `-AccountNags`, `-LocalAccount`, `-Recall`, and `-CleanSoftwareDistribution` (cleanup is skipped with `-SkipCleanup` or `-Unattended`).
+
+Opt-in cards in the app (End task, Snap flyout, Explorer Gallery, Zip folders, Exclude drivers, Pause updates) have their own scripts in this folder but are not in the kit’s default “everything” set.
+
+Other options: `-PolicyOnly`, `-KeepMicrosoft365App`, `-NoRestorePoint`, `-EnableSystemProtection`, `-RegisterReapplyTask`.
+
+## Local account script
+
+`Set-LocalAccountOnly.ps1` sets the official **Accounts: Block Microsoft accounts** policy to **Users can’t add Microsoft accounts** (`NoConnectedUser=1`). It does not use the stricter value 3. See [Keep this a local account](../docs/keep-local-account.md).
+
+## Other one-off scripts
+
+- `Set-UpdateWindow.ps1 -Allow` / `-Restore` — Temporary allow / Restore kill (no timer in the script).
+- `Remove-OneDrive.ps1` — the wizard’s script equivalent (read-only check by default).
+- `Repair-IconCache.ps1` and `Repair-IconCache.bat` — rebuild the icon cache (a one-shot repair, not part of Apply all).

@@ -4,9 +4,13 @@
   Master script: applies every tweak (or only the ones you pick). Self-elevates via UAC.
 
 .DESCRIPTION
-  No category switch given  => everything runs, in this order:
-    Clear-SoftwareDistribution -> Disable-AutomaticUpdates -> Disable-UpdateNotifications ->
-    Block-Windows11Upgrade -> Remove-Copilot -> Disable-LockScreenSpotlight -> Disable-StartWebSearch -> Disable-ScoobePrompts -> New-GodModeFolder
+  No category switch given  => every default-on category runs (cleanup is included unless
+    -SkipCleanup or -Unattended). Opt-in cards (Exclude drivers, Pause updates, End task,
+    Snap flyout, Explorer Gallery, Zip folders) are not in that default set.
+  Category switches include -Updates, -Notifications, -BlockWin11, -Copilot, -Spotlight,
+    -StartSearch, -Scoobe, -GodMode, -PinWin11, -StartLeft, -TaskbarSearch, -ClassicMenu,
+    -TaskView, -StartReco, -TaskbarCombine, -ExplorerThisPC, -AccountNags, -LocalAccount,
+    -Recall, and -CleanSoftwareDistribution.
   A restore point is created first (default ON; -CreateRestorePoint:$false or -NoRestorePoint to skip).
   Every change is logged to C:\ProgramData\Win10Tweaks\Logs\Apply-All-Tweaks-<timestamp>.log
   Original values are recorded once in C:\ProgramData\Win10Tweaks\state.json for Revert-Tweaks.ps1.
@@ -39,6 +43,7 @@ param(
     [switch]$TaskbarCombine,
     [switch]$ExplorerThisPC,
     [switch]$AccountNags,
+    [switch]$LocalAccount,
     [switch]$Recall,
     [switch]$CleanSoftwareDistribution,
     [switch]$SkipCleanup,              # with "everything", skip the SoftwareDistribution cleanup
@@ -70,9 +75,9 @@ $os = Get-OsSummary
 Write-TweakLog "OS: $($os.ProductName) | Edition $($os.EditionID) | $($os.DisplayVersion) | build $($os.Build)"
 Write-TweakLog 'SECURITY: Windows 10 is past end of support (Oct 14, 2025); blocking updates - including consumer ESU security patches (available through Oct 12, 2027) - leaves this PC exposed to unpatched vulnerabilities.' 'WARN'
 
-$picked = $Updates -or $Notifications -or $BlockWin11 -or $Copilot -or $Spotlight -or $StartSearch -or $Scoobe -or $GodMode -or $PinWin11 -or $StartLeft -or $TaskbarSearch -or $ClassicMenu -or $TaskView -or $StartReco -or $TaskbarCombine -or $ExplorerThisPC -or $AccountNags -or $Recall -or $CleanSoftwareDistribution
+$picked = $Updates -or $Notifications -or $BlockWin11 -or $Copilot -or $Spotlight -or $StartSearch -or $Scoobe -or $GodMode -or $PinWin11 -or $StartLeft -or $TaskbarSearch -or $ClassicMenu -or $TaskView -or $StartReco -or $TaskbarCombine -or $ExplorerThisPC -or $AccountNags -or $LocalAccount -or $Recall -or $CleanSoftwareDistribution
 if (-not $picked) {
-    $Updates = $Notifications = $BlockWin11 = $Copilot = $Spotlight = $StartSearch = $Scoobe = $GodMode = $PinWin11 = $StartLeft = $TaskbarSearch = $ClassicMenu = $TaskView = $StartReco = $TaskbarCombine = $ExplorerThisPC = $AccountNags = $Recall = [switch]$true
+    $Updates = $Notifications = $BlockWin11 = $Copilot = $Spotlight = $StartSearch = $Scoobe = $GodMode = $PinWin11 = $StartLeft = $TaskbarSearch = $ClassicMenu = $TaskView = $StartReco = $TaskbarCombine = $ExplorerThisPC = $AccountNags = $LocalAccount = $Recall = [switch]$true
     $CleanSoftwareDistribution = [switch](-not ($SkipCleanup -or $Unattended))
 }
 
@@ -120,12 +125,13 @@ if ($StartReco)     { Invoke-Child 'Disable-StartRecommendations.ps1' }
 if ($TaskbarCombine){ Invoke-Child 'Set-NeverCombineTaskbar.ps1' }
 if ($ExplorerThisPC){ Invoke-Child 'Set-ExplorerThisPC.ps1' }
 if ($AccountNags)   { Invoke-Child 'Disable-AccountNags.ps1' }
+if ($LocalAccount)  { Invoke-Child 'Set-LocalAccountOnly.ps1' }
 if ($Recall)        { Invoke-Child 'Disable-RecallClickToDo.ps1' }
 
 if ($RegisterReapplyTask) {
     $argLine = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`" -Unattended"
     if ($picked) {
-        foreach ($n in 'Updates','Notifications','BlockWin11','PinWin11','Copilot','Spotlight','StartSearch','Scoobe','GodMode','StartLeft','TaskbarSearch','ClassicMenu','TaskView','StartReco','TaskbarCombine','ExplorerThisPC','AccountNags','Recall') {
+        foreach ($n in 'Updates','Notifications','BlockWin11','PinWin11','Copilot','Spotlight','StartSearch','Scoobe','GodMode','StartLeft','TaskbarSearch','ClassicMenu','TaskView','StartReco','TaskbarCombine','ExplorerThisPC','AccountNags','LocalAccount','Recall') {
             if (Get-Variable -Name $n -ValueOnly) { $argLine += " -$n" }
         }
     }

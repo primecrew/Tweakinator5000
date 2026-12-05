@@ -61,6 +61,8 @@ pub const ID_EXPLORER: &str = "tweak-explorer";
 pub const ID_EXPLORERGALLERY: &str = "tweak-explorergallery";
 pub const ID_ZIPFOLDERS: &str = "tweak-zipfolders";
 pub const ID_ACCOUNTNAGS: &str = "tweak-accountnags";
+pub const ID_LOCALACCOUNT: &str = "tweak-localaccount";
+pub const ID_INSTALL_LOCAL: &str = "install-windows-11-local-account";
 pub const ID_RECALL: &str = "tweak-recall";
 pub const ID_TABS: &str = "topic-tabs";
 pub const ID_WIN11OVERVIEW: &str = "windows-11";
@@ -95,6 +97,7 @@ pub fn id_for(c: Cat) -> &'static str {
         Cat::ExplorerGallery => ID_EXPLORERGALLERY,
         Cat::ZipFolders => ID_ZIPFOLDERS,
         Cat::AccountNags => ID_ACCOUNTNAGS,
+        Cat::LocalAccount => ID_LOCALACCOUNT,
         Cat::Recall => ID_RECALL,
         Cat::OneDrive => ID_ONEDRIVE,
     }
@@ -126,6 +129,7 @@ pub fn tip_for(c: Cat) -> &'static str {
         Cat::ExplorerGallery => "Hides Home and Gallery in the Explorer navigation pane. Windows 11 only, off by default. Click for details.",
         Cat::ZipFolders => "Stops Explorer opening .zip files as folders. Does not delete the system Compressed Folder component. Off by default. Click for details.",
         Cat::AccountNags => "Stops Start nagging about the Microsoft account, and turns off the Windows Backup reminder toast. Click for details.",
+        Cat::LocalAccount => "Stops Settings from adding a Microsoft account or switching this Windows sign-in to one. Store, Xbox and OneDrive can still sign in per app. Click for details.",
         Cat::Recall => "Turns off Recall snapshot saving and Click to Do, when those features are present. Hidden otherwise. Click for details.",
         Cat::OneDrive => "A guided wizard to stop OneDrive and remove it. Your files are never deleted. Click for details.",
     }
@@ -170,6 +174,8 @@ const TOPICS: &[Topic] = &[
     Topic { id: ID_EXPLORERGALLERY, title: "Hide Home and Gallery in Explorer", prose: EXPLORERGALLERY, cat: Some(Cat::ExplorerGallery) },
     Topic { id: ID_ZIPFOLDERS, title: "Don't open .zip files as folders", prose: ZIPFOLDERS, cat: Some(Cat::ZipFolders) },
     Topic { id: ID_ACCOUNTNAGS, title: "Start account and backup nags", prose: ACCOUNTNAGS, cat: Some(Cat::AccountNags) },
+    Topic { id: ID_LOCALACCOUNT, title: "Keep this a local account", prose: LOCALACCOUNT, cat: Some(Cat::LocalAccount) },
+    Topic { id: ID_INSTALL_LOCAL, title: "Installing Windows 11 with a local account", prose: INSTALL_LOCAL, cat: None },
     Topic { id: ID_RECALL, title: "Turn off Recall and Click to Do", prose: RECALL, cat: Some(Cat::Recall) },
     Topic { id: ID_TEMPCLEAN, title: "Clean temp files", prose: TEMPCLEAN, cat: None },
     Topic { id: ID_BROWSERCACHE, title: "Clean browser cache", prose: BROWSERCACHE, cat: None },
@@ -354,18 +360,20 @@ pub fn show_about(ctx: &egui::Context, icon: &egui::TextureHandle, open: &mut bo
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-        .default_width(440.0)
+        .default_width(480.0)
         .show(ctx, |ui| {
             ui.vertical_centered(|ui| {
                 ui.add(egui::Image::new(icon).fit_to_exact_size(egui::vec2(72.0, 72.0)));
                 ui.add_space(8.0);
                 ui.label(RichText::new("Tweakinator 5000").heading().strong());
                 ui.label(RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION"))).color(k.muted));
-                ui.label(RichText::new("by PrimeCrew Software").color(k.muted));
-                ui.add_space(8.0);
-                ui.add(egui::Label::new("A conservative Windows 10 tweak toolkit: nothing is applied silently, and every change can be verified or reverted.").wrap());
+                ui.label(RichText::new("Published by PrimeCrew Software").color(k.muted));
                 ui.add_space(6.0);
-                ui.add(egui::Label::new(RichText::new("Free software. Use at your own risk — read Help ▸ Known limits. Licensed under GPL v3 or later.").small().color(k.muted)).wrap());
+                ui.hyperlink_to("github.com/primecrew/Tweakinator5000", "https://github.com/primecrew/Tweakinator5000");
+                ui.add_space(8.0);
+                ui.add(egui::Label::new("A conservative Windows 10 and Windows 11 tweak toolkit: nothing is applied silently, and every change can be verified or reverted.").wrap());
+                ui.add_space(6.0);
+                ui.add(egui::Label::new(RichText::new("Free software licensed under the GNU General Public License v3 or later (GPL-3.0-or-later). Use at your own risk — read Help > Known limits.").small().color(k.muted)).wrap());
                 ui.add_space(12.0);
                 if ui.add(theme::primary_button("Close")).clicked() {
                     close = true;
@@ -388,7 +396,7 @@ The main window groups tweaks into browser-style topic tabs:
 • Updates — version pin, notifications, optional driver exclusion, the Pause updates fallback, and (on Windows 10, or in Expert mode on Windows 11) the hard Windows Update kill.
 • Start & Taskbar — Start search, Start on the left, taskbar search, Task View, recommendations, taskbar buttons, and related Windows 11 desktop tweaks.
 • Explorer & Desktop — God Mode, File Explorer behaviour, and the optional zip-folders tweak.
-• Privacy & Clutter — Spotlight, Copilot, the finish-setting-up prompt, account nags, and Recall / Click to Do when those features are present.
+• Privacy & Clutter — Spotlight, Copilot, the finish-setting-up prompt, account nags, keeping a local account, and Recall / Click to Do when those features are present.
 • Cleanup — SoftwareDistribution cleanup and Clean temp files.
 • Tools — Quick fixes (rebuild the icon cache), desktop icon layout save/restore, the OneDrive wizard, and the PowerShell fallback.
 
@@ -604,6 +612,69 @@ Revert restores the recorded per-user values. This is reversible and does not un
 
 How to undo it
 • Tick this tweak and click Revert selected….
+";
+
+const LOCALACCOUNT: &str = "\
+Keeps this Windows sign-in a local account, by blocking Settings from adding a Microsoft account or switching a local account to one. It uses the official “Accounts: Block Microsoft accounts” policy, set to “Users can’t add Microsoft accounts” (NoConnectedUser=1). It does not use the stricter “Users can’t add or log on with Microsoft accounts” option (value 3), which would also stop existing Microsoft accounts signing in to Windows.
+
+The card also lists the user accounts on this PC and whether each one is a local account or is linked to a Microsoft account (or a work or school account). That check is read-only.
+
+What it changes
+• HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System\\NoConnectedUser=1 (DWORD).
+• Verify checks that value. Revert restores the original (recorded the first time Apply writes it). If the value was not there before, Revert deletes it.
+
+What this blocks
+• Settings > Accounts > Your info > Sign in with a Microsoft account instead (converting this Windows sign-in).
+• Using Settings to add a new Microsoft account for single sign-on, or to connect a local or domain account to a Microsoft account.
+
+What this does not block
+• Accounts already linked to a Microsoft account can still sign in to Windows and still appear on the sign-in screen.
+• Signing in to an app with a Microsoft account: the Microsoft Store, Xbox, OneDrive, Mail, Office and similar can still use “Microsoft apps only” / “this app only”. Those sign-ins are not the same as converting the Windows account.
+• Work or school accounts (Microsoft Entra ID / Azure AD) are a different path; this policy is about Microsoft accounts.
+
+No restart is required. Microsoft documents this policy for Windows 10 and Windows 11.
+
+If this account is already linked
+• The policy does not convert it back to a local account. Use Settings > Accounts > Your info > Sign in with a local account instead, create a user name and password, then sign in with that local account. After that, Apply this tweak so Settings cannot switch it again.
+• For a clean Windows 11 install that never uses a Microsoft account, see “Installing Windows 11 with a local account”.
+
+How the account list is built
+• The app never reads the SAM database. It looks at ProfileList, the logon domain from LookupAccountSid (MicrosoftAccount, AzureAD, or this PC), GetUserNameEx for the account this app runs as, and the IdentityStore / IdentityCRL caches when they are present.
+• A linked email is shown only for the account this app is running as, and only on this card. It is not written to the log.
+
+Risks
+• Low. This is the official “Users can’t add Microsoft accounts” setting, not the stricter option that blocks sign-in with existing Microsoft accounts. You can still use Microsoft apps with a per-app sign-in.
+
+How to undo it
+• Tick this tweak and click Revert selected…. The recorded original is restored; if the value was not there before, it is deleted.
+";
+
+const INSTALL_LOCAL: &str = "\
+Windows 11 still supports local accounts. What has changed is the setup screens (OOBE): they push a Microsoft account, and Microsoft has been closing in-setup shortcuts. This is the situation as of December 2026. Which method works depends on the build on your install media (around 26100 is 24H2, around 26200 is 25H2), not on Home vs Pro.
+
+The reliable way: Rufus
+If you are making a USB installer, this is the primary route.
+1. Download the Windows 11 ISO from Microsoft and the current Rufus (a small, free USB writer).
+2. In Rufus, select the USB drive and the ISO, then click Start.
+3. In the Windows User Experience dialog, tick both “Remove requirement for an online Microsoft account” and “Create a local account with username”, and type the name you want.
+4. Boot from the USB drive and install as usual. Setup should land on the desktop with that local account.
+
+The second box matters on current builds. The first option alone mainly turns on the old offline path, which newer ISOs block more often. With the user name filled in, Rufus writes a small answer file (autounattend.xml) on the stick so setup creates the account and does not ask. Rufus may not set a password; after the first sign-in, use Settings > Accounts > Sign-in options to set one.
+
+You can also place an autounattend.xml answer file on the install USB yourself (that is what Rufus writes). That is useful for VMs or repeating the same install.
+
+Windows 11 Pro, already in setup
+On Pro, Enterprise and Education, “Set up for work or school” > Sign-in options > Domain join instead still creates a local account. This does not apply to Home.
+
+Methods Microsoft has removed or blocked
+• The old Shift+F10 command OOBE\\BYPASSNRO (the bypassnro script) was removed from Windows 11 in 2025. Do not expect it on a current ISO.
+• start ms-cxh:localonly, which opened a local-user dialog for a while after that, is blocked on current builds (Microsoft announced the removal of “known mechanisms for creating a local account” in OOBE; on those builds the command just restarts setup).
+• Setting the BypassNRO registry value by hand and rebooting offline has been reported to still work on some 26120 / 26220 builds, but Microsoft has said it intends to remove these bypasses. Do not rely on it for a current ISO.
+
+Already installed with a Microsoft account
+Use Settings > Accounts > Your info > Sign in with a local account instead, then Apply “Keep this a local account” in this app so Settings cannot switch it back. The card lists whether this account is local or linked.
+
+This app cannot change setup that has already finished, and it cannot invent a local account during OOBE. It only sets the policy above after Windows is installed.
 ";
 
 const ACCOUNTNAGS: &str = "\
@@ -854,7 +925,7 @@ A typical first use:
 2. When the app opens it looks (read-only) at which tweaks are already in place and unticks them, with an “Already applied” tag. Tick only the tweaks you actually want. SoftwareDistribution cleanup is off by default — leave it off unless you know you need it.
 3. Leave “Create System Restore point before Apply” ticked.
 4. Click Apply selected…, read the list, and confirm. If you chose the Windows Update kill, you must also tick that you understand security patches will be blocked.
-5. Before anything is written, Apply shows a pre-flight check of this PC (administrator, UAC, antivirus, a pending reboot, and whether this is Windows 10). It only reports; it never changes those settings.
+5. Before anything is written, Apply shows a pre-flight check of this PC (administrator, UAC, antivirus, a pending reboot, and whether this is Windows 10 or 11). It only reports; it never changes those settings.
 6. After Apply, a short summary tells you how many changes were made, how many were already done, and whether anything actually failed. If there were no real problems, it says “Everything worked.” A real problem names the tweak and the item (with Show details for the raw message, and Open log folder / Copy details). Reboot, then click Verify.
 7. Click Verify (read-only) and read the log. PASS is good. FAIL means something did not stick. WARN is often expected on Windows 10 Pro for a few policies. In the log, a line that mentions “Access denied” and is tagged SET is normal — Windows resisted and the app handled it. Only red ERROR lines need attention.
 
@@ -967,7 +1038,7 @@ If you tick “Updates: policy values only”, only the basic policy values are 
 
 Risks
 • {SECURITY_NOTE}
-• Side effects can include a blank Settings ▸ Windows Update page, no Features on Demand / .NET 3.5 installs, and no Microsoft Store app installs or updates until you use Temporary allow.
+• Side effects can include a blank Settings > Windows Update page, no Features on Demand / .NET 3.5 installs, and no Microsoft Store app installs or updates until you use Temporary allow.
 • A manual .msu or a repair install / in-place upgrade can undo the kill (it rewrites services, tasks and the locked service keys). The SYSTEM-deny entry on those keys can also make a manual cumulative update fail. Revert the Updates tweak before you install updates by hand, then re-apply the kill if you still want it.
 • If Verify later says a service Start was reset after Apply, Windows (servicing or an update remediation component) wrote Start back. Re-apply the Updates tweak; the wuauserv key lock is meant to stop that.
 • This app is unsigned, so SmartScreen may warn you, and the toolkit has not been tested on a real Windows PC yet.
@@ -1068,11 +1139,11 @@ What it changes
 
 Risks
 • The lock screen will no longer show Spotlight pictures and tips. The news/widgets flyout and the widgets button are turned off.
-• There is no documented registry switch for the Windows 10 lock-screen Weather / Daily Wonder cards (2025 and later). A one-time manual fix: Settings ▸ Personalization ▸ Lock screen → set Background to Windows spotlight → set the status/widget app to None → set Background back to Picture.
+• There is no documented registry switch for the Windows 10 lock-screen Weather / Daily Wonder cards (2025 and later). A one-time manual fix: Settings > Personalization > Lock screen → set Background to Windows spotlight → set the status/widget app to None → set Background back to Picture.
 • Some values can come back after a cumulative update. Verify, then re-apply if needed.
 
 How to undo it
-• Tick this tweak and click Revert selected…. Recorded values are restored. You may also want to revisit Settings ▸ Personalization ▸ Lock screen.
+• Tick this tweak and click Revert selected…. Recorded values are restored. You may also want to revisit Settings > Personalization > Lock screen.
 ";
 
 const STARTSEARCH: &str = "\
@@ -1164,13 +1235,13 @@ What the scan looks at
 • Your OneDrive folders.
 • Whether Desktop, Documents, Pictures (and Music, Videos, Downloads) still point into OneDrive.
 • How many files are cloud-only — placeholders whose content is only online. The app recognises the Windows attributes for “offline”, “recall on open” and “recall on data access”.
-• OneNote-style web-link files, which live only online. If you use OneNote, open each notebook and use File ▸ Export to save a copy here.
+• OneNote-style web-link files, which live only online. If you use OneNote, open each notebook and use File > Export to save a copy here.
 
 What you can do
 • Open OneDrive (started as you, not as Administrator) and open your OneDrive folder in File Explorer.
 • Download all files to this PC — after you confirm, the app asks OneDrive to “Always keep on this device” (attrib +P -U on each OneDrive folder) and then watches the cloud-only count. You need internet, free disk space, and OneDrive running.
 • Copy my folders back — after you confirm, it copies Desktop / Documents / Pictures (and any other known folder still inside OneDrive) out to your normal user folders. It never moves or deletes anything from OneDrive. Files with the same name already in the destination are skipped and listed in the log. Folders that still have cloud-only files are skipped; download those first.
-• The best way to take Desktop / Documents / Pictures out of OneDrive is often OneDrive’s own “Manage backup”: cloud icon near the clock ▸ gear ▸ Settings ▸ Sync and backup ▸ Manage backup, then choose to keep the files on this PC. Come back and click Check again.
+• The best way to take Desktop / Documents / Pictures out of OneDrive is often OneDrive’s own “Manage backup”: cloud icon near the clock > gear > Settings > Sync and backup > Manage backup, then choose to keep the files on this PC. Come back and click Check again.
 
 The gate
 • Next: Stop sync stays off while a known folder is still inside OneDrive or any file is still cloud-only.
@@ -1236,7 +1307,7 @@ const POWERSHELL: &str = "\
 If you cannot use the GUI, the same tweaks are available as PowerShell.
 
 From this app
-• File ▸ Copy PowerShell script (or the button in the PowerShell fallback card) puts a self-contained script for the currently ticked tweaks on the clipboard. Paste it into an elevated PowerShell window. This pasted script does not record originals, so it is a poor way to undo — use the app’s Revert, or the exported kit’s Revert-Tweaks.ps1.
+• File > Copy PowerShell script (or the button in the PowerShell fallback card) puts a self-contained script for the currently ticked tweaks on the clipboard. Paste it into an elevated PowerShell window. This pasted script does not record originals, so it is a poor way to undo — use the app’s Revert, or the exported kit’s Revert-Tweaks.ps1.
 • Copy Apply-All-Tweaks.ps1 copies the kit’s apply script. That script expects the scripts\\ folder beside it; use Export PS kit if you need the whole set.
 • Export PS kit next to exe writes the full kit (apply / verify / revert, plus the individual scripts, including Temporary allow and Remove-OneDrive) into a Win10Tweaks-PowerShell folder.
 
@@ -1348,7 +1419,7 @@ Everything the app writes is logged, and a small amount of state is saved so Rev
 In Beginner mode a short legend sits at the top of the on-screen log: “'Access denied' followed by SET means Windows resisted and the app handled it. Only red ERROR lines need attention.” See “Understanding the log” for a fuller explanation.
 
 Locations (all under C:\\ProgramData\\Win10Tweaks\\)
-• Logs\\ — one log file per Apply, Verify, Revert, Temporary allow, and wizard job. File ▸ Open logs folder (or the button on the log panel) opens this folder. You can also Copy or Clear the on-screen log; that does not delete the files.
+• Logs\\ — one log file per Apply, Verify, Revert, Temporary allow, and wizard job. File > Open logs folder (or the button on the log panel) opens this folder. You can also Copy or Clear the on-screen log; that does not delete the files.
 • state.json — recorded originals and other undo information. Shared with the PowerShell kit.
 • ui.json — theme, text size, log size, and Expert mode.
 • tempallow.json — whether a temporary update allow is active, and when it expires.
@@ -1381,7 +1452,7 @@ Please read these before you rely on the hard update kill or share the app.
 
 • After Apply, click Verify, and keep the default restore-point option on.
 
-• The exe is unsigned, so SmartScreen may say “unknown publisher”. Use More info ▸ Run anyway only if you trust the copy you were given.
+• The exe is unsigned, so SmartScreen may say “unknown publisher”. Use More info > Run anyway only if you trust the copy you were given.
 
 • A manual .msu, or a repair install / in-place upgrade, can undo the Updates kill because it rewrites services, tasks and the locked service-key permissions. The SYSTEM-deny entry on those keys can also make a manual cumulative update fail. Revert the Updates tweak before you install updates by hand, then re-apply the kill if you still want it. Run Verify afterwards.
 
@@ -1446,6 +1517,6 @@ Click Show details under a problem to see the raw technical text in a monospace 
 
 Reboot, then click Verify.
 
-Log files live in C:\\ProgramData\\Win10Tweaks\\Logs. File ▸ Open logs folder opens that folder. The on-screen Copy button on the log copies what you see (in Expert mode that includes the quieter technical detail on each line).
+Log files live in C:\\ProgramData\\Win10Tweaks\\Logs. File > Open logs folder opens that folder. The on-screen Copy button on the log copies what you see (in Expert mode that includes the quieter technical detail on each line).
 ";
 

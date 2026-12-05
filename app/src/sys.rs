@@ -790,7 +790,7 @@ pub fn session_profile_dir() -> Option<std::path::PathBuf> {
     profile_dir_for_account(&sess)
 }
 
-fn sid_string_for_account(account: &str) -> Option<String> {
+pub(crate) fn sid_string_for_account(account: &str) -> Option<String> {
     use windows_sys::Win32::Foundation::LocalFree;
     use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
     use windows_sys::Win32::Security::LookupAccountNameW;

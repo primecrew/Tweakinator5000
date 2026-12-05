@@ -110,6 +110,7 @@ impl Cat {
             Cat::ExplorerGallery => "Explorer Home and Gallery",
             Cat::ZipFolders => "Zip folders",
             Cat::AccountNags => "Account and backup nags",
+            Cat::LocalAccount => "Local account",
             Cat::Recall => "Recall and Click to Do",
             Cat::Copilot => "Copilot",
             Cat::Spotlight => "Spotlight",
