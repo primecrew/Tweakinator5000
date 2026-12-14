@@ -21,6 +21,6 @@ Open **Help > Help contents** (or press F1) for getting started, every tweak (wh
 
 A small Help link on each tweak card opens the matching topic.
 
-## New cards in the next release (unreleased)
+## New cards in v2.1.0
 
-Four cards are queued for the next version: **Turn off the advertising ID** (on by default), and the opt-in **Solid black taskbar**, **Faster menus** and **Taskbar click opens last active window**. They are described in the [root README](../README.md) and the [CHANGELOG](../CHANGELOG.md) (Unreleased), each has an in-app Help topic, and the kit scripts are listed in the [PowerShell kit](../scripts/README.md).
+Version 2.1.0 adds four cards: **Turn off the advertising ID** (on by default), and the opt-in **Solid black taskbar**, **Faster menus** and **Taskbar click opens last active window**. They are described in the [root README](../README.md) and the [CHANGELOG](../CHANGELOG.md) (2.1.0), each has an in-app Help topic, and the kit scripts are listed in the [PowerShell kit](../scripts/README.md).

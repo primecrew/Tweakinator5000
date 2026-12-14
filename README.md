@@ -268,9 +268,9 @@ The Help window is resizable, with a topic list on the left and readable text on
 
 Circled question marks (a “?” inside a circle, not a “(?)” label) sit next to settings, actions and wizard steps. Hover for a short explanation; click to open that Help topic. They are shown in Beginner mode and, more quietly, in Expert mode.
 
-The About popup (**Help > About Tweakinator 5000…**) shows the app icon, the name, the version (2.0.0 in this release), “Published by PrimeCrew Software”, a clickable link to the GitHub project ([github.com/primecrew/Tweakinator5000](https://github.com/primecrew/Tweakinator5000)), a one-line description of this Windows 10 and Windows 11 toolkit, and “Free software licensed under the GNU General Public License v3 or later (GPL-3.0-or-later). Use at your own risk — read Help > Known limits.” See [License](#license). About is not listed under Options.
+The About popup (**Help > About Tweakinator 5000…**) shows the app icon, the name, the version (2.1.0 in this release), “Published by PrimeCrew Software”, a clickable link to the GitHub project ([github.com/primecrew/Tweakinator5000](https://github.com/primecrew/Tweakinator5000)), a one-line description of this Windows 10 and Windows 11 toolkit, and “Free software licensed under the GNU General Public License v3 or later (GPL-3.0-or-later). Use at your own risk — read Help > Known limits.” See [License](#license). About is not listed under Options.
 
-![About Tweakinator 5000: version 2.0.0, PrimeCrew Software, GitHub link, GPL-3.0-or-later](docs/screenshots/04-about-popup.png)
+![About Tweakinator 5000: version number, PrimeCrew Software, GitHub link, GPL-3.0-or-later](docs/screenshots/04-about-popup.png)
 
 ### Pre-flight check, Apply summary, and friendlier logs
 
@@ -414,8 +414,8 @@ Output: `app/target/x86_64-pc-windows-gnullvm/release/Tweakinator5000.exe`.
 Release artifacts:
 
 ```
-Tweakinator5000-v2.0.0-setup.exe
-Tweakinator5000-v2.0.0-win64.zip
+Tweakinator5000-v2.1.0-setup.exe
+Tweakinator5000-v2.1.0-win64.zip
 SHA256SUMS.txt
   Tweakinator5000/Tweakinator5000.exe
   Tweakinator5000/README.md

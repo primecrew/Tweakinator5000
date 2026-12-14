@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2.1.0 - 2026-12-14
 
-Aimed at the next version (2.1.0). Not released yet; the version number is unchanged.
+Four new tweaks (one on by default, three opt-in) plus kit fixes.
 
 ### Four new tweaks
 
