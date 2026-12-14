@@ -18,6 +18,10 @@ Four new tweaks (one on by default, three opt-in) plus kit fixes.
 - `Disable-ZipFolders.ps1` no longer fails to parse (an unescaped apostrophe in a log line).
 - A DWord above 0x7FFFFFFF recorded by one side (the app writes 4278190080, PowerShell reads -16777216) is now restored correctly by the other.
 
+### Documentation
+
+- All documentation screenshots retaken for 2.1.0 (About, tabs, installer pages), with five new ones (36 to 40): the confirm window for the four new tweaks and their Help topics. The screenshot mode now shows a neutral sample desktop path (C:\Users\Admin\Desktop) instead of the machine's own home folder.
+
 ## 2.0.0
 
 A major release that treats Windows 11 as a first-class peer of Windows 10, and adds a first-class way to keep a local account.

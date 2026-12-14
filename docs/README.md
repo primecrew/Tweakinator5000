@@ -2,7 +2,7 @@
 
 This folder is the GitHub-facing help for [Tweakinator 5000](https://github.com/primecrew/Tweakinator5000). The same topics also live in the app under **Help** (F1). Start there when you have the app open; use these pages when you are reading the repository or a release.
 
-Published by **PrimeCrew Software**. The current release is **v2.0.0**, licensed under **GPL-3.0-or-later**. See the [root README](../README.md), [CHANGELOG](../CHANGELOG.md), [LICENSE](../LICENSE) and [COPYRIGHT](../COPYRIGHT).
+Published by **PrimeCrew Software**. The current release is **v2.1.0**, licensed under **GPL-3.0-or-later**. See the [root README](../README.md), [CHANGELOG](../CHANGELOG.md), [LICENSE](../LICENSE) and [COPYRIGHT](../COPYRIGHT).
 
 ## Guides
 

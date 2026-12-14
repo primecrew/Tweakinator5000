@@ -6,12 +6,12 @@ Tweakinator 5000 is a small Windows 10 and Windows 11 utility from **PrimeCrew S
 
 ## Download
 
-Get the latest files from the **[Releases page](https://github.com/primecrew/Tweakinator5000/releases/latest)** (no GitHub account needed). The current release is **v2.0.0**.
+Get the latest files from the **[Releases page](https://github.com/primecrew/Tweakinator5000/releases/latest)** (no GitHub account needed). The current release is **v2.1.0**.
 
-- **Installer version (recommended)** — [Tweakinator5000-v2.0.0-setup.exe](https://github.com/primecrew/Tweakinator5000/releases/download/v2.0.0/Tweakinator5000-v2.0.0-setup.exe)  
+- **Installer version (recommended)** — [Tweakinator5000-v2.1.0-setup.exe](https://github.com/primecrew/Tweakinator5000/releases/download/v2.1.0/Tweakinator5000-v2.1.0-setup.exe)  
   A normal setup. It adds a Start menu entry under PrimeCrew Software and appears in Add/Remove Programs.
 
-- **Portable version (no install) — [Tweakinator5000-v2.0.0-win64.zip](https://github.com/primecrew/Tweakinator5000/releases/download/v2.0.0/Tweakinator5000-v2.0.0-win64.zip)**  
+- **Portable version (no install) — [Tweakinator5000-v2.1.0-win64.zip](https://github.com/primecrew/Tweakinator5000/releases/download/v2.1.0/Tweakinator5000-v2.1.0-win64.zip)**  
   Unzip anywhere, run `Tweakinator5000.exe`. Nothing gets installed, and you can run it from a USB stick.
 
 Each release also includes a `SHA256SUMS.txt` of the setup and the zip, which the in-app updater checks before installing an update.
@@ -27,7 +27,7 @@ The installer says plainly what it is about to do. A **new installation** shows 
 | New installation | Updating an existing installation |
 |---|---|
 | ![New installation page with an editable Install to path and Browse button](docs/screenshots/10-installer-new.png) | ![Updating existing installation banner with a read-only Installed in path](docs/screenshots/12-installer-update.png) |
-| ![Installation complete: Installed v2.0.0 to the chosen path](docs/screenshots/11-installer-new-finish.png) | ![Update complete: Updated to v2.0.0 in the existing path](docs/screenshots/14-installer-update-finish.png) |
+| ![Installation complete: Installed v2.1.0 to the chosen path](docs/screenshots/11-installer-new-finish.png) | ![Update complete: Updated to v2.1.0 in the existing path](docs/screenshots/14-installer-update-finish.png) |
 
 **Portable details:** unzip and run `Tweakinator5000.exe` from any folder (for example `C:\Apps\Tweakinator5000\` or a USB stick). An in-app update of an older portable copy downloads the new exe name, renames `PrimeCrewTweakinator5000.exe` to `.old`, and starts `Tweakinator5000.exe`.
 
@@ -142,17 +142,29 @@ Windows 11 still supports local accounts; the setup screens (OOBE) have been clo
 
 Turns off the advertising ID that apps can use for targeted ads: `HKCU\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo\Enabled=0`, plus the machine policy `HKLM\SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo\DisabledByGroupPolicy=1` (Microsoft scopes the policy to some editions, so Verify may show it as a warning). Windows 10 and 11. On the **Privacy & Clutter** tab and **on by default**, like the other ads and suggestions cards.
 
+![Help topic: Turn off the advertising ID](docs/screenshots/37-help-advertising-id.png)
+
 ### Solid black taskbar (optional)
 
 Cosmetic, **off by default** and not part of Apply all (Start & Taskbar tab, Windows 10 22H2 and Windows 11). Sets Windows mode to dark (`SystemUsesLightTheme=0`; app mode is not changed), accent color on Start and taskbar (`ColorPrevalence=1`), transparency off (`EnableTransparency=0`), `StartColorMenu` and `AccentColorMenu` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent` to black, and entries 4 to 6 of the binary `AccentPalette` (the Start and taskbar shades) to black, keeping the other palette colors. Settings does not offer pure black, which is why the values are written directly. The taskbar usually turns black at once; otherwise restart Explorer or sign out. It changes your current accent color. Revert restores the original values and the exact original palette bytes. Picking a new accent color in Settings overwrites it.
+
+![Help topic: Solid black taskbar](docs/screenshots/38-help-black-taskbar.png)
 
 ### Faster menus (optional)
 
 Sets `HKCU\Control Panel\Desktop\MenuShowDelay` to `200` (Windows default `400`) so menus open sooner on hover. Explorer & Desktop tab, off by default, Windows 10 and 11. Sign out and back in to see it. Revert restores the original value.
 
+![Help topic: Faster menus](docs/screenshots/40-help-faster-menus.png)
+
 ### Taskbar click opens last active window (optional)
 
 Sets `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\LastActiveClick=1`, so clicking a taskbar button opens that app's last active window instead of the thumbnail list. Start & Taskbar tab, off by default. Works on Windows 10; some Windows 11 builds ignore it (Verify shows a warning, not a failure). Revert removes it or restores the original.
+
+![Help topic: Taskbar click opens last active window](docs/screenshots/39-help-last-active-click.png)
+
+The four new cards are on the Start & Taskbar, Explorer & Desktop and Privacy & Clutter tabs (see the tab screenshots above). Apply selected shows exactly what each one will write before anything changes:
+
+![Confirm apply listing the four new v2.1.0 tweaks](docs/screenshots/36-apply-confirm-new-tweaks.png)
 
 ### Turn off Recall and Click to Do
 

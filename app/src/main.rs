@@ -171,6 +171,11 @@ mod gui {
         BrowserScan,
         BrowserConfirm,
         BrowserDone,
+        ConfirmNew,
+        HelpAdId,
+        HelpBlackTaskbar,
+        HelpLastActive,
+        HelpMenuDelay,
         Done,
     }
 
@@ -1162,6 +1167,34 @@ At line:1 char:1",
                         self.confirm = None;
                     }
                 }
+                ShotPhase::ConfirmNew => {
+                    self.tab = Tab::StartTaskbar;
+                    self.help_open = false;
+                    self.about_open = false;
+                    self.shot_tip = false;
+                    self.summary = None;
+                    let new_cats = vec![Cat::AdvertisingId, Cat::BlackTaskbar, Cat::MenuDelay, Cat::LastActiveClick];
+                    if !matches!(&self.confirm, Some(Pending::Apply { cats, all: false, .. }) if *cats == new_cats) {
+                        self.preflight = sys::preflight();
+                        self.mismatch = self.preflight.mismatch.clone();
+                        self.admin = self.preflight.elevated;
+                        self.confirm = Some(Pending::Apply { cats: new_cats, all: false, skipped: vec![] });
+                    }
+                }
+                ShotPhase::HelpAdId | ShotPhase::HelpBlackTaskbar | ShotPhase::HelpLastActive | ShotPhase::HelpMenuDelay => {
+                    let (tab, topic) = match shot.phase {
+                        ShotPhase::HelpAdId => (Tab::PrivacyClutter, help::ID_ADVERTISINGID),
+                        ShotPhase::HelpBlackTaskbar => (Tab::StartTaskbar, help::ID_BLACKTASKBAR),
+                        ShotPhase::HelpLastActive => (Tab::StartTaskbar, help::ID_LASTACTIVECLICK),
+                        _ => (Tab::ExplorerDesktop, help::ID_MENUDELAY),
+                    };
+                    self.tab = tab;
+                    self.help_open = true;
+                    self.about_open = false;
+                    self.shot_tip = false;
+                    self.confirm = None;
+                    self.help_topic = topic;
+                }
                 ShotPhase::Done => {}
             }
             let mut got = None;
@@ -1202,6 +1235,11 @@ At line:1 char:1",
                     ShotPhase::BrowserScan => "30-browser-cache-scan.png",
                     ShotPhase::BrowserConfirm => "31-browser-cache-confirm.png",
                     ShotPhase::BrowserDone => "32-browser-cache-done.png",
+                    ShotPhase::ConfirmNew => "36-apply-confirm-new-tweaks.png",
+                    ShotPhase::HelpAdId => "37-help-advertising-id.png",
+                    ShotPhase::HelpBlackTaskbar => "38-help-black-taskbar.png",
+                    ShotPhase::HelpLastActive => "39-help-last-active-click.png",
+                    ShotPhase::HelpMenuDelay => "40-help-faster-menus.png",
                     ShotPhase::Done => "done.png",
                 };
                 let path = shot.dir.join(name);
@@ -1243,7 +1281,12 @@ At line:1 char:1",
                     ShotPhase::TempBootPending => ShotPhase::BrowserScan,
                     ShotPhase::BrowserScan => ShotPhase::BrowserConfirm,
                     ShotPhase::BrowserConfirm => ShotPhase::BrowserDone,
-                    ShotPhase::BrowserDone | ShotPhase::Done => ShotPhase::Done,
+                    ShotPhase::BrowserDone => ShotPhase::ConfirmNew,
+                    ShotPhase::ConfirmNew => ShotPhase::HelpAdId,
+                    ShotPhase::HelpAdId => ShotPhase::HelpBlackTaskbar,
+                    ShotPhase::HelpBlackTaskbar => ShotPhase::HelpLastActive,
+                    ShotPhase::HelpLastActive => ShotPhase::HelpMenuDelay,
+                    ShotPhase::HelpMenuDelay | ShotPhase::Done => ShotPhase::Done,
                 };
                 shot.frames = 0;
                 shot.waiting = false;
@@ -1257,9 +1300,9 @@ At line:1 char:1",
             let need = match shot.phase {
                 ShotPhase::TempScan => 40,
                 ShotPhase::TabStart | ShotPhase::TabExplorer | ShotPhase::TabPrivacy | ShotPhase::TabCleanup | ShotPhase::TabTools | ShotPhase::QuickFixConfirm | ShotPhase::DeskiconsCard | ShotPhase::DeskiconsRestore => 18,
-                ShotPhase::HelpDeskicons | ShotPhase::HelpLocalAccount | ShotPhase::HelpInstallLocal => 28,
+                ShotPhase::HelpDeskicons | ShotPhase::HelpLocalAccount | ShotPhase::HelpInstallLocal | ShotPhase::HelpAdId | ShotPhase::HelpBlackTaskbar | ShotPhase::HelpLastActive | ShotPhase::HelpMenuDelay => 28,
                 ShotPhase::TabPrivacyLocal => 22,
-                ShotPhase::Preflight | ShotPhase::ApplyAll | ShotPhase::Summary | ShotPhase::TempConfirm | ShotPhase::TempDone => 18,
+                ShotPhase::Preflight | ShotPhase::ApplyAll | ShotPhase::Summary | ShotPhase::TempConfirm | ShotPhase::TempDone | ShotPhase::ConfirmNew => 18,
                 ShotPhase::TempAll | ShotPhase::TempBootConfirm | ShotPhase::TempBootPending | ShotPhase::BrowserScan | ShotPhase::BrowserConfirm | ShotPhase::BrowserDone => 24,
                 _ => 10,
             };
@@ -1849,6 +1892,7 @@ At line:1 char:1",
                 }
             };
             let k = theme::t();
+            let shot_scroll = self.shot.as_ref().map_or(false, |s| s.phase == ShotPhase::ConfirmNew);
             let mut close = false;
             let mut go = false;
             egui::Window::new(title)
@@ -1872,7 +1916,7 @@ At line:1 char:1",
                     if is_apply && (!skipped.is_empty() || !all) {
                         ui.add_space(4.0);
                     }
-                    if is_apply {
+                    if is_apply && !shot_scroll {
                         ui.label(RichText::new("Pre-flight check (read-only — nothing here is changed)").strong());
                         help::link(ui, help::ID_PREFLIGHT);
                         ui.add_space(4.0);
@@ -1881,9 +1925,12 @@ At line:1 char:1",
                         });
                         ui.add_space(8.0);
                     }
-                    ui.label(if is_apply { "These changes will be made (each one is logged old → new):" } else { "These tweaks will be reverted to recorded originals (or Windows defaults):" });
+                    let hdr = ui.label(if is_apply { "These changes will be made (each one is logged old → new):" } else { "These tweaks will be reverted to recorded originals (or Windows defaults):" });
+                    if shot_scroll {
+                        hdr.scroll_to_me(Some(egui::Align::TOP));
+                    }
                     theme::card(ui, "", |ui| {
-                        egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                        egui::ScrollArea::vertical().max_height(if shot_scroll { 420.0 } else { 220.0 }).show(ui, |ui| {
                             theme::scroll_inset(ui);
                             for l in Self::describe(&cats, self.opts) {
                                 ui.add(egui::Label::new(RichText::new(l).monospace()).wrap());

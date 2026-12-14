@@ -234,10 +234,10 @@ pub mod sys {
         dirs_fallback()
     }
     pub fn public_desktop_dir() -> PathBuf {
-        std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp")).join("PublicDesktop")
+        PathBuf::from(r"C:\Users\Public\Desktop")
     }
     fn dirs_fallback() -> PathBuf {
-        std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp")).join("Desktop")
+        PathBuf::from(r"C:\Users\Admin\Desktop")
     }
     pub fn user_mismatch() -> Option<(String, String)> {
         None
