@@ -66,6 +66,18 @@ pub fn reg_get(path: &str, name: &str) -> Cur {
     }
 }
 
+/// Raw bytes of a REG_BINARY value (None when absent or another type).
+pub fn reg_get_binary(path: &str, name: &str) -> Option<Vec<u8>> {
+    let (hive, sub) = split(path);
+    let k = hive.open_subkey_with_flags(&sub, KEY_READ).ok()?;
+    let v = k.get_raw_value(name).ok()?;
+    if v.vtype == REG_BINARY {
+        Some(v.bytes)
+    } else {
+        None
+    }
+}
+
 pub fn reg_set_dword(path: &str, name: &str, v: u32) -> Result<(), String> {
     let (hive, sub) = split(path);
     let (k, _) = hive.create_subkey(&sub).map_err(|e| e.to_string())?;

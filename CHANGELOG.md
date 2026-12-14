@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+Aimed at the next version (2.1.0). Not released yet; the version number is unchanged.
+
+### Four new tweaks
+
+- **Turn off the advertising ID** (Privacy & Clutter, Windows 10 and 11, **on by default** and included in **Apply all**, like the other ads and suggestions cards). Sets `HKCU\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo\Enabled=0` and the machine policy `HKLM\SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo\DisabledByGroupPolicy=1` (Microsoft scopes the policy to some editions, so Verify reports it as a warning rather than a failure).
+- **Solid black taskbar (dark mode, no transparency)** (Start & Taskbar, Windows 10 22H2 and Windows 11, opt-in, **not** in Apply all). Sets Windows mode to dark (`SystemUsesLightTheme=0`; app mode is left alone), accent color on Start and taskbar (`ColorPrevalence=1`), transparency off (`EnableTransparency=0`), `Explorer\Accent` `StartColorMenu` and `AccentColorMenu` to black, and entries 4 to 6 of the binary `AccentPalette` (the Start and taskbar shades) to black while keeping the other palette colors and each entry's alpha. The original values, including the exact original palette bytes, are saved and Revert puts them back. The taskbar usually turns black at once; otherwise restart Explorer or sign out. This changes your current accent color, and picking a new one in Settings overwrites it.
+- **Faster menus (menu show delay)** (Explorer & Desktop, Windows 10 and 11, opt-in). Sets `HKCU\Control Panel\Desktop\MenuShowDelay` to `"200"` (Windows default `"400"`). Takes effect after you sign out and back in. Revert restores the original value.
+- **Taskbar click opens last active window** (Start & Taskbar, opt-in). Sets `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\LastActiveClick=1`. Works on Windows 10; some Windows 11 builds ignore it, so Verify reports it as a warning and the card says so. Revert removes the value or restores the original.
+- Each has Apply, Verify, Revert, an already-applied tag, a confirm line, and an in-app Help topic.
+
+### Kit
+
+- New scripts `Disable-AdvertisingId.ps1`, `Set-BlackTaskbar.ps1`, `Set-MenuShowDelay.ps1` and `Enable-TaskbarLastActiveClick.ps1`, all recording originals in `state.json`. `Apply-All-Tweaks.ps1` gains `-AdvertisingId` (default-on); `Revert-Tweaks.ps1` gains `-AdvertisingId`, `-BlackTaskbar`, `-MenuDelay` and `-LastActiveClick`; `Verify-Tweaks.ps1` checks the palette once the black taskbar has been applied by the kit.
+- `Disable-ZipFolders.ps1` no longer fails to parse (an unescaped apostrophe in a log line).
+- A DWord above 0x7FFFFFFF recorded by one side (the app writes 4278190080, PowerShell reads -16777216) is now restored correctly by the other.
+
 ## 2.0.0
 
 A major release that treats Windows 11 as a first-class peer of Windows 10, and adds a first-class way to keep a local account.

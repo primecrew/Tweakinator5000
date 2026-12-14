@@ -203,6 +203,10 @@ pub mod ops {
             (Cat::AccountNags, mk(0, &["Start_AccountNotifications"])),
             (Cat::LocalAccount, mk(0, &["NoConnectedUser"])),
             (Cat::Recall, mk(0, &["AllowRecallEnablement"])),
+            (Cat::AdvertisingId, mk(0, &["AdvertisingInfo\\Enabled"])),
+            (Cat::BlackTaskbar, mk(0, &["Explorer\\Accent\\AccentPalette"])),
+            (Cat::MenuDelay, mk(0, &["Desktop\\MenuShowDelay"])),
+            (Cat::LastActiveClick, mk(0, &["Advanced\\LastActiveClick"])),
         ]
     }
     pub fn apply(log: &mut Log, _cats: &[Cat], _o: Opts) {

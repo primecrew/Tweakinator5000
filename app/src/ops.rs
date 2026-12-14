@@ -1348,6 +1348,85 @@ fn revert_zip_folders(log: &mut Log) {
     }
 }
 
+// ---------------- solid black taskbar (AccentPalette) ----------------
+fn hex_encode(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn hex_decode(s: &str) -> Option<Vec<u8>> {
+    if s.len() % 2 != 0 {
+        return None;
+    }
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect()
+}
+
+fn palette_id() -> String {
+    format!("BIN|{ACCENT_KEY}|{ACCENT_PALETTE}")
+}
+
+/// Registry values (dark mode, accent on taskbar, no transparency, black accent) plus the three taskbar/Start
+/// entries of AccentPalette. Everything else in the palette stays as it was, and the original bytes are saved.
+fn apply_black_taskbar(log: &mut Log) {
+    apply_reg(log, Cat::BlackTaskbar);
+    let target = format!("{ACCENT_KEY}\\{ACCENT_PALETTE}");
+    let cur = sys::reg_get(ACCENT_KEY, ACCENT_PALETTE);
+    let orig = sys::reg_get_binary(ACCENT_KEY, ACCENT_PALETTE);
+    if matches!(cur, Cur::Other(_)) && orig.is_none() {
+        log.w(Lvl::Warn, format!("{target} is not a binary value; left alone"));
+        return;
+    }
+    if orig.as_deref().is_some_and(palette_is_black) {
+        log.w(Lvl::Skip, format!("{target} already black for the taskbar and Start"));
+        return;
+    }
+    let existed = orig.is_some();
+    record_once(
+        &palette_id(),
+        obj(json!({"Category": "BlackTaskbar", "Kind": "RegistryBinary", "Path": ACCENT_KEY, "Name": ACCENT_PALETTE,
+                   "Existed": existed, "Hex": orig.as_deref().map(hex_encode)})),
+    );
+    let new = black_palette(orig.as_deref());
+    match sys::reg_set_raw(ACCENT_KEY, ACCENT_PALETTE, "Binary", &new) {
+        Ok(()) => log.w(Lvl::Set, format!("{target} : {} -> taskbar and Start shades black (entries 4-6; other colors kept)", if existed { "32 bytes" } else { "<absent>" })),
+        Err(e) => log.error(Cat::BlackTaskbar, &target, "couldn't write", &e),
+    }
+    log.w(Lvl::Info, "The taskbar usually turns black right away. If it does not, restart Explorer or sign out and back in. Windows 11 may keep some taskbar shades until the next sign-in.");
+}
+
+fn black_taskbar_palette_ok() -> bool {
+    sys::reg_get_binary(ACCENT_KEY, ACCENT_PALETTE).as_deref().is_some_and(palette_is_black)
+}
+
+fn revert_black_taskbar(log: &mut Log) {
+    let id = palette_id();
+    let target = format!("{ACCENT_KEY}\\{ACCENT_PALETTE}");
+    let st = load_state();
+    match st.get(&id) {
+        Some(e) if e["Existed"].as_bool() == Some(true) => {
+            match e["Hex"].as_str().and_then(hex_decode) {
+                Some(bytes) => match sys::reg_set_raw(ACCENT_KEY, ACCENT_PALETTE, "Binary", &bytes) {
+                    Ok(()) => {
+                        log.w(Lvl::Set, format!("{target} : restored original {} bytes", bytes.len()));
+                        forget(&id);
+                    }
+                    Err(x) => log.error(Cat::BlackTaskbar, &target, "couldn't restore", &x),
+                },
+                None => log.w(Lvl::Warn, format!("{target} : saved original is unreadable; left alone")),
+            }
+        }
+        Some(_) => {
+            if sys::reg_get(ACCENT_KEY, ACCENT_PALETTE) != Cur::Absent {
+                match sys::reg_delete_value(ACCENT_KEY, ACCENT_PALETTE) {
+                    Ok(()) => log.w(Lvl::Set, format!("{target} : present -> <absent> [was not set before]")),
+                    Err(x) => log.error(Cat::BlackTaskbar, &target, "couldn't restore", &x),
+                }
+            }
+            forget(&id);
+        }
+        None => log.w(Lvl::Skip, format!("{target} not changed by this kit (no recorded original); left alone. Pick an accent color in Settings > Personalization > Colors.")),
+    }
+}
+
 fn maybe_restart_explorer(log: &mut Log, cats: &[Cat], o: Opts) {
     if !o.restart_explorer {
         return;
@@ -1416,8 +1495,13 @@ pub fn apply(log: &mut Log, cats: &[Cat], o: Opts) {
             }
             Cat::GodMode => godmode(log),
             Cat::PinWin11 => apply_pin_version(log),
-            Cat::ExcludeDrivers | Cat::PauseUpdates | Cat::StartLeft | Cat::TaskbarSearch | Cat::TaskView | Cat::StartReco | Cat::TaskbarCombine | Cat::EndTask | Cat::SnapFlyout | Cat::ExplorerThisPC | Cat::ExplorerGallery | Cat::AccountNags | Cat::LocalAccount | Cat::Recall => {
+            Cat::ExcludeDrivers | Cat::PauseUpdates | Cat::StartLeft | Cat::TaskbarSearch | Cat::TaskView | Cat::StartReco | Cat::TaskbarCombine | Cat::EndTask | Cat::SnapFlyout | Cat::ExplorerThisPC | Cat::ExplorerGallery | Cat::AccountNags | Cat::LocalAccount | Cat::Recall | Cat::AdvertisingId | Cat::LastActiveClick => {
                 apply_reg(log, c);
+            }
+            Cat::BlackTaskbar => apply_black_taskbar(log),
+            Cat::MenuDelay => {
+                apply_reg(log, c);
+                log.w(Lvl::Info, "Sign out and back in for the new menu delay to take effect.");
             }
             Cat::ClassicMenu => apply_classic_menu(log),
             Cat::ZipFolders => apply_zip_folders(log),
@@ -1881,6 +1965,14 @@ pub fn verify(log: &mut Log, ctx: ViewCtx) {
             log.w(Lvl::Fail, "[ZipFolders] the per-user zip-folder override is not in place");
         }
     }
+    if Cat::BlackTaskbar.is_visible(ctx) {
+        let t = format!("[BlackTaskbar] {ACCENT_KEY}\\{ACCENT_PALETTE}");
+        if black_taskbar_palette_ok() {
+            log.w(Lvl::Pass, format!("{t} entries 4-6 (Start and taskbar shades) are black"));
+        } else {
+            log.w(Lvl::Fail, format!("{t} entries 4-6 are not black (now {})", sys::reg_get(ACCENT_KEY, ACCENT_PALETTE).show()));
+        }
+    }
     let [p, f, w] = log.counts;
     log.w(Lvl::Info, format!("PASS {p}  FAIL {f}  WARN {w}"));
     log.done(format!("Verify: PASS {p} FAIL {f} WARN {w}"));
@@ -1984,6 +2076,13 @@ pub fn check_states(admin: bool, ctx: ViewCtx) -> Vec<(Cat, CatCheck)> {
             t(&mut tallies, Cat::ZipFolders).pass();
         } else {
             t(&mut tallies, Cat::ZipFolders).fail("per-user zip-folder override");
+        }
+    }
+    if Cat::BlackTaskbar.is_visible(ctx) {
+        if black_taskbar_palette_ok() {
+            t(&mut tallies, Cat::BlackTaskbar).pass();
+        } else {
+            t(&mut tallies, Cat::BlackTaskbar).fail("Explorer\\Accent\\AccentPalette");
         }
     }
     if Cat::Updates.is_visible(ctx) {
@@ -2092,7 +2191,8 @@ pub fn check_states(admin: bool, ctx: ViewCtx) -> Vec<(Cat, CatCheck)> {
 
 // ---------------- revert ----------------
 pub(crate) fn num(v: &Value) -> Option<u32> {
-    v.as_u64().map(|x| x as u32).or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+    // PowerShell records a DWord above 0x7FFFFFFF as a negative number (same 32 bits); accept both.
+    v.as_u64().map(|x| x as u32).or_else(|| v.as_i64().map(|x| x as u32)).or_else(|| v.as_str().and_then(|s| s.parse().ok()))
 }
 
 fn revert_service(log: &mut Log, s: &str, def: u32, ddef: Option<u32>) {
@@ -2209,6 +2309,9 @@ pub fn revert(log: &mut Log, cats: &[Cat]) {
     if cats.contains(&Cat::ZipFolders) {
         revert_zip_folders(log);
     }
+    if cats.contains(&Cat::BlackTaskbar) {
+        revert_black_taskbar(log);
+    }
     if cats.contains(&Cat::PinWin11) {
         // TargetReleaseVersionInfo is not in REG; revert the recorded value.
         let it = RegItem { cat: Cat::PinWin11, path: WU_POL, name: PIN_INFO, val: Val::S(""), level: Level::Core, min_build: 0, covered_by: None };
@@ -2281,6 +2384,16 @@ mod check_tests {
         }
         assert!(REG.iter().any(|i| i.cat == Cat::Spotlight && i.min_build > 0));
         assert_eq!(t.state(), CatState::Applied);
+    }
+
+    #[test]
+    fn recorded_dword_accepts_both_signed_and_unsigned_forms() {
+        // The app records 0xFF000000 as 4278190080; the PowerShell kit records the same 32 bits as -16777216.
+        assert_eq!(num(&json!(4278190080u64)), Some(0xFF00_0000));
+        assert_eq!(num(&json!(-16777216i64)), Some(0xFF00_0000));
+        assert_eq!(num(&json!("200")), Some(200));
+        assert_eq!(hex_decode(&hex_encode(&[0x00, 0xab, 0xff])), Some(vec![0x00, 0xab, 0xff]));
+        assert_eq!(hex_decode("abc"), None);
     }
 
     #[test]

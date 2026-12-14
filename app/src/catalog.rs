@@ -30,6 +30,14 @@ pub enum Cat {
     /// Block adding or switching the Windows sign-in to a Microsoft account (NoConnectedUser=1).
     LocalAccount,
     Recall,
+    /// Turn off the per-user advertising ID (and its policy).
+    AdvertisingId,
+    /// Dark mode + accent color on the taskbar + pure black accent, no transparency. Cosmetic, opt-in.
+    BlackTaskbar,
+    /// MenuShowDelay=200 (Windows default is 400). Opt-in.
+    MenuDelay,
+    /// Taskbar button click opens the last active window of that app (LastActiveClick=1). Opt-in.
+    LastActiveClick,
     /// OneDrive removal wizard only. Deliberately NOT in Cat::ALL: Apply all / Revert all never touch OneDrive.
     OneDrive,
 }
@@ -82,7 +90,7 @@ impl ViewCtx {
 }
 
 impl Cat {
-    pub const ALL: [Cat; 26] = [
+    pub const ALL: [Cat; 30] = [
         Cat::Cleanup,
         Cat::Updates,
         Cat::Notifications,
@@ -109,6 +117,10 @@ impl Cat {
         Cat::AccountNags,
         Cat::LocalAccount,
         Cat::Recall,
+        Cat::AdvertisingId,
+        Cat::BlackTaskbar,
+        Cat::MenuDelay,
+        Cat::LastActiveClick,
     ];
     /// Name used in state.json "Category" (matches the PowerShell kit).
     pub fn id(self) -> &'static str {
@@ -139,6 +151,10 @@ impl Cat {
             Cat::AccountNags => "AccountNags",
             Cat::LocalAccount => "LocalAccount",
             Cat::Recall => "Recall",
+            Cat::AdvertisingId => "AdvertisingId",
+            Cat::BlackTaskbar => "BlackTaskbar",
+            Cat::MenuDelay => "MenuDelay",
+            Cat::LastActiveClick => "LastActiveClick",
             Cat::OneDrive => "OneDrive",
         }
     }
@@ -170,6 +186,10 @@ impl Cat {
             Cat::AccountNags => "Start account and backup nags",
             Cat::LocalAccount => "Keep a local account",
             Cat::Recall => "Turn off Recall and Click to Do",
+            Cat::AdvertisingId => "Turn off the advertising ID",
+            Cat::BlackTaskbar => "Solid black taskbar (dark mode)",
+            Cat::MenuDelay => "Faster menus (menu show delay)",
+            Cat::LastActiveClick => "Taskbar click opens last active window",
             Cat::OneDrive => "OneDrive removal",
         }
     }
@@ -201,15 +221,19 @@ impl Cat {
             Cat::AccountNags => "Turn off Start account and Windows Backup reminder nags",
             Cat::LocalAccount => "Keep this a local account",
             Cat::Recall => "Turn off Recall and Click to Do (when present)",
+            Cat::AdvertisingId => "Turn off the advertising ID (apps can't use it for targeted ads)",
+            Cat::BlackTaskbar => "Solid black taskbar (dark mode, no transparency)",
+            Cat::MenuDelay => "Faster menus: menu show delay 200 ms (Windows default 400)",
+            Cat::LastActiveClick => "Taskbar button click opens that app's last active window",
             Cat::OneDrive => "OneDrive removal (wizard only)",
         }
     }
     pub fn tab(self) -> Tab {
         match self {
             Cat::Updates | Cat::Notifications | Cat::BlockWin11 | Cat::PinWin11 | Cat::ExcludeDrivers | Cat::PauseUpdates => Tab::Updates,
-            Cat::StartSearch | Cat::StartLeft | Cat::TaskbarSearch | Cat::ClassicMenu | Cat::TaskView | Cat::StartReco | Cat::TaskbarCombine | Cat::EndTask | Cat::SnapFlyout => Tab::StartTaskbar,
-            Cat::GodMode | Cat::ExplorerThisPC | Cat::ExplorerGallery | Cat::ZipFolders => Tab::ExplorerDesktop,
-            Cat::Copilot | Cat::Spotlight | Cat::Scoobe | Cat::AccountNags | Cat::LocalAccount | Cat::Recall => Tab::PrivacyClutter,
+            Cat::StartSearch | Cat::StartLeft | Cat::TaskbarSearch | Cat::ClassicMenu | Cat::TaskView | Cat::StartReco | Cat::TaskbarCombine | Cat::EndTask | Cat::SnapFlyout | Cat::BlackTaskbar | Cat::LastActiveClick => Tab::StartTaskbar,
+            Cat::GodMode | Cat::ExplorerThisPC | Cat::ExplorerGallery | Cat::ZipFolders | Cat::MenuDelay => Tab::ExplorerDesktop,
+            Cat::Copilot | Cat::Spotlight | Cat::Scoobe | Cat::AccountNags | Cat::LocalAccount | Cat::Recall | Cat::AdvertisingId => Tab::PrivacyClutter,
             Cat::Cleanup => Tab::Cleanup,
             Cat::OneDrive => Tab::Tools,
         }
@@ -247,13 +271,15 @@ impl Cat {
                 | Cat::ZipFolders
                 | Cat::Spotlight
                 | Cat::AccountNags
+                | Cat::BlackTaskbar
+                | Cat::LastActiveClick
         )
     }
     /// Off unless the user ticks it. Apply all does not include these.
     pub fn default_on(self) -> bool {
         !matches!(
             self,
-            Cat::Cleanup | Cat::ExcludeDrivers | Cat::PauseUpdates | Cat::EndTask | Cat::SnapFlyout | Cat::ExplorerGallery | Cat::ZipFolders
+            Cat::Cleanup | Cat::ExcludeDrivers | Cat::PauseUpdates | Cat::EndTask | Cat::SnapFlyout | Cat::ExplorerGallery | Cat::ZipFolders | Cat::BlackTaskbar | Cat::MenuDelay | Cat::LastActiveClick
         )
     }
     /// True when this card should be shown for the running OS / mode.
@@ -405,6 +431,9 @@ const CCU: &str = r"HKCU:\Software\Policies\Microsoft\Windows\CloudContent";
 const CCM: &str = r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent";
 const ADV: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
 const DSH: &str = r"HKLM:\SOFTWARE\Policies\Microsoft\Dsh";
+const PERSONALIZE: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+/// Pure black as the 0xAABBGGRR accent value Windows stores (alpha ff, RGB 0).
+pub const ACCENT_BLACK: u32 = 0xFF00_0000;
 
 /// First Windows 11 production build. Values with min_build == this are skipped on Windows 10.
 pub const WIN11_BUILD: u32 = 22000;
@@ -557,6 +586,22 @@ pub const REG: &[RegItem] = &[
     r!(Recall, r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "AllowRecallEnablement", Val::D(0), Core, win11),
     r!(Recall, r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis", Val::D(1), Core, win11),
     r!(Recall, r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "DisableClickToDo", Val::D(1), Core, win11),
+    // Advertising ID off (Windows 10 and 11). The per-user value is what Settings > Privacy > General toggles;
+    // the policy is the documented machine-wide switch (Microsoft scopes it to some editions, so BestEffort).
+    r!(AdvertisingId, r"HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo", "Enabled", Val::D(0), Core),
+    r!(AdvertisingId, r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo", "DisabledByGroupPolicy", Val::D(1), BestEffort),
+    // Solid black taskbar: Windows (system) mode dark + accent color on Start/taskbar + transparency off + black accent.
+    // Apps mode (AppsUseLightTheme) is deliberately left alone. The AccentPalette (binary) is handled in ops.rs
+    // so only its three taskbar/Start entries change and the original bytes are saved.
+    r!(BlackTaskbar, PERSONALIZE, "SystemUsesLightTheme", Val::D(0), Core),
+    r!(BlackTaskbar, PERSONALIZE, "ColorPrevalence", Val::D(1), Core),
+    r!(BlackTaskbar, PERSONALIZE, "EnableTransparency", Val::D(0), Core),
+    r!(BlackTaskbar, ACCENT_KEY, "StartColorMenu", Val::D(ACCENT_BLACK), Core),
+    r!(BlackTaskbar, ACCENT_KEY, "AccentColorMenu", Val::D(ACCENT_BLACK), Core),
+    // Menu show delay (REG_SZ, milliseconds; Windows default "400"). Read at sign-in.
+    r!(MenuDelay, r"HKCU:\Control Panel\Desktop", "MenuShowDelay", Val::S("200"), Core),
+    // Taskbar click opens the last active window. Works on Windows 10; some Windows 11 builds ignore it (hence BestEffort).
+    r!(LastActiveClick, ADV, "LastActiveClick", Val::D(1), BestEffort),
     // OneDrive blocks (written only by the wizard's Remove step; Microsoft Learn: OneDrive GPOs + Policy CSP System/DisableOneDriveFileSync)
     r!(OneDrive, OD_WINPOL, "DisableFileSyncNGSC", Val::D(1), Core),
     r!(OneDrive, OD_POL_CU, "DisablePersonalSync", Val::D(1), Core),
@@ -566,6 +611,37 @@ pub const REG: &[RegItem] = &[
 
 // ---------------- OneDrive wizard ----------------
 /// "Prevent the usage of OneDrive for file storage" (SkyDrive.admx): no sync, hidden from the Explorer nav pane, no file picker.
+
+/// Accent color key. AccentPalette (REG_BINARY, 8 x RGBA = 32 bytes) lives here; entries 4, 5 and 6 are the
+/// Start / taskbar shades that "accent color on Start and taskbar" paints.
+pub const ACCENT_KEY: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent";
+pub const ACCENT_PALETTE: &str = "AccentPalette";
+/// Used only when the PC has no valid 32-byte palette to start from (neutral greys + black).
+pub const PALETTE_FALLBACK: [u8; 32] = [
+    0xb0, 0xb2, 0xb4, 0xff, 0xcc, 0xce, 0xd0, 0xff, 0x00, 0x00, 0x00, 0xff, 0x90, 0x92, 0x94, 0xff, 0x00, 0x00, 0x00, 0xff, 0x00, 0x00, 0x00, 0xff, 0x00, 0x00,
+    0x00, 0xff, 0x00, 0x00, 0x00, 0xff,
+];
+
+/// The palette to write: the PC's own 32 bytes with entries 4..=6 set to black (RGB 0, original alpha kept).
+pub fn black_palette(orig: Option<&[u8]>) -> [u8; 32] {
+    let mut p = PALETTE_FALLBACK;
+    if let Some(o) = orig {
+        if o.len() == 32 {
+            p.copy_from_slice(o);
+        }
+    }
+    for e in 4..=6 {
+        p[e * 4] = 0;
+        p[e * 4 + 1] = 0;
+        p[e * 4 + 2] = 0;
+    }
+    p
+}
+
+/// True when entries 4..=6 of a palette are black (RGB 0).
+pub fn palette_is_black(p: &[u8]) -> bool {
+    p.len() == 32 && (4..=6).all(|e| p[e * 4] == 0 && p[e * 4 + 1] == 0 && p[e * 4 + 2] == 0)
+}
 
 /// Per-user classic context-menu workaround (both keys required after Nov 2026 KB5132061).
 pub const CLASSIC_MENU_KEYS: &[&str] = &[
@@ -1130,5 +1206,62 @@ mod visibility_tests {
         assert_eq!(Cat::OneDrive.tab(), Tab::Tools);
         assert!(!Cat::LocalAccount.is_windows_11_only());
         assert!(Cat::LocalAccount.default_on() && Cat::LocalAccount.has_state());
+    }
+}
+
+#[cfg(test)]
+mod new_tweak_tests {
+    use super::*;
+
+    const WIN11_DEFAULT: [u8; 32] = [
+        0x99, 0xeb, 0xff, 0x00, 0x4c, 0xc2, 0xff, 0x00, 0x00, 0x91, 0xf8, 0x00, 0x00, 0x78, 0xd4, 0x00, 0x00, 0x67, 0xc0, 0x00, 0x00, 0x3e, 0x92, 0x00, 0x00, 0x1a,
+        0x68, 0x00, 0xf7, 0x63, 0x0c, 0x00,
+    ];
+
+    #[test]
+    fn black_palette_changes_only_entries_4_to_6_and_keeps_alpha() {
+        let p = black_palette(Some(&WIN11_DEFAULT));
+        assert_eq!(&p[..16], &WIN11_DEFAULT[..16]);
+        assert_eq!(&p[28..], &WIN11_DEFAULT[28..]);
+        assert_eq!(&p[16..28], &[0u8; 12]);
+        assert!(palette_is_black(&p));
+        assert!(!palette_is_black(&WIN11_DEFAULT));
+    }
+
+    #[test]
+    fn black_palette_with_alpha_ff_keeps_alpha() {
+        let mut o = WIN11_DEFAULT;
+        for e in 0..8 {
+            o[e * 4 + 3] = 0xff;
+        }
+        let p = black_palette(Some(&o));
+        assert_eq!(p[19], 0xff);
+        assert_eq!(&p[16..19], &[0, 0, 0]);
+    }
+
+    #[test]
+    fn missing_or_wrong_length_palette_uses_the_fallback() {
+        assert!(palette_is_black(&black_palette(None)));
+        assert!(palette_is_black(&black_palette(Some(&[1, 2, 3]))));
+        assert_eq!(&black_palette(None)[..4], &PALETTE_FALLBACK[..4]);
+        assert!(!palette_is_black(&[0u8; 16]));
+    }
+
+    #[test]
+    fn new_tweaks_are_catalogued_with_the_agreed_defaults() {
+        for c in [Cat::BlackTaskbar, Cat::MenuDelay, Cat::LastActiveClick] {
+            assert!(!c.default_on(), "{c:?} must be opt-in");
+            assert!(REG.iter().any(|i| i.cat == c), "{c:?} has no registry values");
+        }
+        assert!(Cat::AdvertisingId.default_on());
+        assert!(REG.iter().any(|i| i.cat == Cat::AdvertisingId && i.name == "Enabled" && i.val == Val::D(0)));
+        assert!(REG.iter().any(|i| i.cat == Cat::MenuDelay && i.name == "MenuShowDelay" && i.val == Val::S("200")));
+        assert!(REG.iter().any(|i| i.cat == Cat::LastActiveClick && i.name == "LastActiveClick" && i.val == Val::D(1)));
+        assert!(REG.iter().any(|i| i.cat == Cat::BlackTaskbar && i.name == "StartColorMenu" && i.val == Val::D(0xFF00_0000)));
+        // Every category is listed once in Cat::ALL and none of the new ones is Windows 11-only.
+        for c in [Cat::AdvertisingId, Cat::BlackTaskbar, Cat::MenuDelay, Cat::LastActiveClick] {
+            assert_eq!(Cat::ALL.iter().filter(|x| **x == c).count(), 1);
+            assert!(!c.is_windows_11_only());
+        }
     }
 }

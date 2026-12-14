@@ -10,7 +10,7 @@ param()
 Initialize-TweakLog -Name 'Disable-ZipFolders'
 
 $cat = 'ZipFolders'
-Write-TweakLog '--- Don't open .zip files as folders in Explorer (per-user override). ---'
+Write-TweakLog '--- Don''t open .zip files as folders in Explorer (per-user override). ---'
 
 # Per-user override only. Do not delete HKLM CompressedFolder CLSID {E88DCCE0-B7B3-11d1-A9F0-00AA0060FA31}.
 $k = 'HKCU:\Software\Classes\CompressedFolder\CLSID'

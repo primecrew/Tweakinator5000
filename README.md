@@ -138,6 +138,22 @@ Windows 11 still supports local accounts; the setup screens (OOBE) have been clo
 
 ![Help topic: Installing Windows 11 with a local account](docs/screenshots/34-help-install-local-account.png)
 
+### Turn off the advertising ID
+
+Turns off the advertising ID that apps can use for targeted ads: `HKCU\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo\Enabled=0`, plus the machine policy `HKLM\SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo\DisabledByGroupPolicy=1` (Microsoft scopes the policy to some editions, so Verify may show it as a warning). Windows 10 and 11. On the **Privacy & Clutter** tab and **on by default**, like the other ads and suggestions cards.
+
+### Solid black taskbar (optional)
+
+Cosmetic, **off by default** and not part of Apply all (Start & Taskbar tab, Windows 10 22H2 and Windows 11). Sets Windows mode to dark (`SystemUsesLightTheme=0`; app mode is not changed), accent color on Start and taskbar (`ColorPrevalence=1`), transparency off (`EnableTransparency=0`), `StartColorMenu` and `AccentColorMenu` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent` to black, and entries 4 to 6 of the binary `AccentPalette` (the Start and taskbar shades) to black, keeping the other palette colors. Settings does not offer pure black, which is why the values are written directly. The taskbar usually turns black at once; otherwise restart Explorer or sign out. It changes your current accent color. Revert restores the original values and the exact original palette bytes. Picking a new accent color in Settings overwrites it.
+
+### Faster menus (optional)
+
+Sets `HKCU\Control Panel\Desktop\MenuShowDelay` to `200` (Windows default `400`) so menus open sooner on hover. Explorer & Desktop tab, off by default, Windows 10 and 11. Sign out and back in to see it. Revert restores the original value.
+
+### Taskbar click opens last active window (optional)
+
+Sets `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\LastActiveClick=1`, so clicking a taskbar button opens that app's last active window instead of the thumbnail list. Start & Taskbar tab, off by default. Works on Windows 10; some Windows 11 builds ignore it (Verify shows a warning, not a failure). Revert removes it or restores the original.
+
 ### Turn off Recall and Click to Do
 
 When Recall or Click to Do is present (typically a Copilot+ PC), this card turns off snapshot saving and Click to Do through the official WindowsAI policies. The card is hidden when those features are not present. A restart is needed to fully remove Recall.
@@ -330,7 +346,15 @@ Layer 2 – default; skipped with **policy only** / `-PolicyOnly`:
 
 **Recall / Click to Do** (`scripts\Disable-RecallClickToDo.ps1`, when present): `HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsAI\AllowRecallEnablement=0`, `DisableAIDataAnalysis=1`, `DisableClickToDo=1`.
 
-**Windows 11 pin, Start, taskbar and Explorer** (as on the matching cards): pin the installed DisplayVersion; Start on the left; hide taskbar search; classic context menu; hide Task View; Start recommendations off; never combine taskbar buttons (Windows 10, and Windows 11 24H2+); File Explorer opens This PC with compact view and file extensions shown. Opt-in cards (End task, Snap flyout, hide Home/Gallery, zip folders, exclude drivers, pause updates) are documented in in-app Help and have scripts under `scripts\`.
+**Advertising ID** (`scripts\Disable-AdvertisingId.ps1`): `HKCU\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo\Enabled=0`; `HKLM\SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo\DisabledByGroupPolicy=1` (BestEffort).
+
+**Solid black taskbar** (`scripts\Set-BlackTaskbar.ps1`, opt-in): `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`: `SystemUsesLightTheme=0`, `ColorPrevalence=1`, `EnableTransparency=0`. `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent`: `StartColorMenu` and `AccentColorMenu` = `0xFF000000`; `AccentPalette` entries 4 to 6 (bytes 16 to 27) set to black, rest kept. The original palette bytes are saved in `state.json` (`BIN|...`) and restored by `Revert-Tweaks.ps1 -BlackTaskbar`.
+
+**Menu show delay** (`scripts\Set-MenuShowDelay.ps1`, opt-in): `HKCU\Control Panel\Desktop\MenuShowDelay` (String) = `200`.
+
+**Taskbar last active click** (`scripts\Enable-TaskbarLastActiveClick.ps1`, opt-in): `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\LastActiveClick=1` (BestEffort; some Windows 11 builds ignore it).
+
+**Windows 11 pin, Start, taskbar and Explorer** (as on the matching cards): pin the installed DisplayVersion; Start on the left; hide taskbar search; classic context menu; hide Task View; Start recommendations off; never combine taskbar buttons (Windows 10, and Windows 11 24H2+); File Explorer opens This PC with compact view and file extensions shown. Opt-in cards (End task, Snap flyout, hide Home/Gallery, zip folders, exclude drivers, pause updates, solid black taskbar, faster menus, taskbar last active click) are documented in in-app Help and have scripts under `scripts\`.
 
 ## Verify
 

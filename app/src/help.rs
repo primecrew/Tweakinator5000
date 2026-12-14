@@ -64,6 +64,10 @@ pub const ID_ACCOUNTNAGS: &str = "tweak-accountnags";
 pub const ID_LOCALACCOUNT: &str = "tweak-localaccount";
 pub const ID_INSTALL_LOCAL: &str = "install-windows-11-local-account";
 pub const ID_RECALL: &str = "tweak-recall";
+pub const ID_ADVERTISINGID: &str = "tweak-advertisingid";
+pub const ID_BLACKTASKBAR: &str = "tweak-blacktaskbar";
+pub const ID_MENUDELAY: &str = "tweak-menudelay";
+pub const ID_LASTACTIVECLICK: &str = "tweak-lastactiveclick";
 pub const ID_TABS: &str = "topic-tabs";
 pub const ID_WIN11OVERVIEW: &str = "windows-11";
 pub const ID_DESKICONS: &str = "desktop-icon-layout";
@@ -99,6 +103,10 @@ pub fn id_for(c: Cat) -> &'static str {
         Cat::AccountNags => ID_ACCOUNTNAGS,
         Cat::LocalAccount => ID_LOCALACCOUNT,
         Cat::Recall => ID_RECALL,
+        Cat::AdvertisingId => ID_ADVERTISINGID,
+        Cat::BlackTaskbar => ID_BLACKTASKBAR,
+        Cat::MenuDelay => ID_MENUDELAY,
+        Cat::LastActiveClick => ID_LASTACTIVECLICK,
         Cat::OneDrive => ID_ONEDRIVE,
     }
 }
@@ -131,6 +139,10 @@ pub fn tip_for(c: Cat) -> &'static str {
         Cat::AccountNags => "Stops Start nagging about the Microsoft account, and turns off the Windows Backup reminder toast. Click for details.",
         Cat::LocalAccount => "Stops Settings from adding a Microsoft account or switching this Windows sign-in to one. Store, Xbox and OneDrive can still sign in per app. Click for details.",
         Cat::Recall => "Turns off Recall snapshot saving and Click to Do, when those features are present. Hidden otherwise. Click for details.",
+        Cat::AdvertisingId => "Turns off the advertising ID so apps can't use it to target ads at you. Windows 10 and 11. Click for details.",
+        Cat::BlackTaskbar => "Makes the taskbar solid black using dark mode, the accent color on the taskbar, and no transparency. Changes your accent color; Revert puts it back. Optional, off by default. Click for details.",
+        Cat::MenuDelay => "Makes menus open sooner when you hover over them (200 ms instead of 400). Takes effect after you sign out and back in. Optional, off by default. Click for details.",
+        Cat::LastActiveClick => "Clicking a taskbar button opens that app’s last active window instead of the thumbnail list. Works on Windows 10; some Windows 11 builds ignore it. Optional, off by default. Click for details.",
         Cat::OneDrive => "A guided wizard to stop OneDrive and remove it. Your files are never deleted. Click for details.",
     }
 }
@@ -176,6 +188,10 @@ const TOPICS: &[Topic] = &[
     Topic { id: ID_ACCOUNTNAGS, title: "Start account and backup nags", prose: ACCOUNTNAGS, cat: Some(Cat::AccountNags) },
     Topic { id: ID_LOCALACCOUNT, title: "Keep this a local account", prose: LOCALACCOUNT, cat: Some(Cat::LocalAccount) },
     Topic { id: ID_INSTALL_LOCAL, title: "Installing Windows 11 with a local account", prose: INSTALL_LOCAL, cat: None },
+    Topic { id: ID_ADVERTISINGID, title: "Turn off the advertising ID", prose: ADVERTISINGID, cat: Some(Cat::AdvertisingId) },
+    Topic { id: ID_BLACKTASKBAR, title: "Solid black taskbar", prose: BLACKTASKBAR, cat: Some(Cat::BlackTaskbar) },
+    Topic { id: ID_MENUDELAY, title: "Faster menus (menu show delay)", prose: MENUDELAY, cat: Some(Cat::MenuDelay) },
+    Topic { id: ID_LASTACTIVECLICK, title: "Taskbar click opens last active window", prose: LASTACTIVECLICK, cat: Some(Cat::LastActiveClick) },
     Topic { id: ID_RECALL, title: "Turn off Recall and Click to Do", prose: RECALL, cat: Some(Cat::Recall) },
     Topic { id: ID_TEMPCLEAN, title: "Clean temp files", prose: TEMPCLEAN, cat: None },
     Topic { id: ID_BROWSERCACHE, title: "Clean browser cache", prose: BROWSERCACHE, cat: None },
@@ -394,9 +410,9 @@ const TABS: &str = "\
 The main window groups tweaks into browser-style topic tabs:
 
 • Updates — version pin, notifications, optional driver exclusion, the Pause updates fallback, and (on Windows 10, or in Expert mode on Windows 11) the hard Windows Update kill.
-• Start & Taskbar — Start search, Start on the left, taskbar search, Task View, recommendations, taskbar buttons, and related Windows 11 desktop tweaks.
-• Explorer & Desktop — God Mode, File Explorer behaviour, and the optional zip-folders tweak.
-• Privacy & Clutter — Spotlight, Copilot, the finish-setting-up prompt, account nags, keeping a local account, and Recall / Click to Do when those features are present.
+• Start & Taskbar — Start search, Start on the left, taskbar search, Task View, recommendations, taskbar buttons, the optional solid black taskbar and last-active-window click, and related Windows 11 desktop tweaks.
+• Explorer & Desktop — God Mode, File Explorer behaviour, the optional zip-folders tweak, and the optional faster-menus tweak.
+• Privacy & Clutter — Spotlight, Copilot, the advertising ID, the finish-setting-up prompt, account nags, keeping a local account, and Recall / Click to Do when those features are present.
 • Cleanup — SoftwareDistribution cleanup and Clean temp files.
 • Tools — Quick fixes (rebuild the icon cache), desktop icon layout save/restore, the OneDrive wizard, and the PowerShell fallback.
 
@@ -689,6 +705,65 @@ Risks
 
 How to undo it
 • Tick this tweak and click Revert selected….
+";
+
+const ADVERTISINGID: &str = "\
+Turns off the advertising ID: a per-user number Windows gives apps so ad networks can recognise you across apps and show targeted ads. Nothing stops working. You may still see ads, just not ones tied to that ID. Same switch as Settings > Privacy (Privacy & security > General on Windows 11) > Let apps show me personalized ads by using my advertising ID. It is on by default in Apply all, like the other ads and suggestions cards.
+
+What it changes
+• HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo\\Enabled=0 (this account).
+• HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\AdvertisingInfo\\DisabledByGroupPolicy=1 (the documented machine-wide policy; Microsoft scopes it to some editions, so Verify may show it as a warning on Home).
+
+Risks
+• Very low. Settings may show the toggle greyed out or managed once the policy is set.
+
+How to undo it
+• Tick this tweak and click Revert selected…. Recorded original values are put back.
+";
+
+const BLACKTASKBAR: &str = "\
+Makes the taskbar (and Start and the notification area) solid black. This is cosmetic, off by default, and not part of Apply all. Windows 10 22H2 and Windows 11.
+
+What it changes
+• Windows (system) color mode becomes dark (SystemUsesLightTheme=0). App mode is not changed.
+• Accent color on Start and taskbar is turned on (ColorPrevalence=1) and transparency is turned off (EnableTransparency=0).
+• The accent color is set to black: StartColorMenu and AccentColorMenu under HKCU\\...\\Explorer\\Accent become black, and entries 4 to 6 of AccentPalette (the Start and taskbar shades) are set to black. The other palette colors are kept as they were.
+• Note: this changes your current accent color (Settings > Personalization > Colors). Revert puts back the exact values that were there before, including the original palette bytes.
+
+Good to know
+• Settings does not offer pure black as an accent, so this writes the values directly. The taskbar usually turns black at once; if not, restart Explorer (optional Apply option) or sign out and back in. Windows 11 24H2 and later may keep some shades until the next sign-in.
+• Picking a new accent color in Settings overwrites these values. Tick this again to re-apply.
+• Title bars are not changed (the separate title-bar accent option is left alone).
+
+How to undo it
+• Tick this tweak and click Revert selected….
+";
+
+const MENUDELAY: &str = "\
+Makes menus open sooner when you hover over them. Windows waits 400 ms by default; this sets 200 ms. Optional and off by default. Windows 10 and Windows 11.
+
+What it changes
+• HKCU\\Control Panel\\Desktop\\MenuShowDelay (text value) = 200. Windows reads it at sign-in, so sign out and back in to see it.
+
+Risks
+• Very low. Very small values can make submenus open when you only pass over them; 200 is a mild change.
+
+How to undo it
+• Tick this tweak and click Revert selected…. The original value (normally 400) is put back.
+";
+
+const LASTACTIVECLICK: &str = "\
+Clicking a taskbar button for an app with several windows opens that app’s last active window straight away, instead of showing the thumbnail list first (you can still hover for thumbnails). Optional and off by default.
+
+What it changes
+• HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\LastActiveClick=1.
+
+Good to know
+• Works on Windows 10. This is an old undocumented setting: some Windows 11 builds ignore it, which is why Verify reports it as a warning rather than a failure. Nothing is harmed if it does nothing.
+• Restart Explorer (optional Apply option) or sign out and back in to see it.
+
+How to undo it
+• Tick this tweak and click Revert selected…. The value is removed, or the original is put back.
 ";
 
 const RECALL: &str = "\

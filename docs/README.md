@@ -20,3 +20,7 @@ Published by **PrimeCrew Software**. The current release is **v2.0.0**, licensed
 Open **Help > Help contents** (or press F1) for getting started, every tweak (what it changes, risks, and how to undo it), Clean temp files, Clean browser cache, Quick fixes, desktop icon layouts, Temporary allow, the OneDrive wizard, themes, the PowerShell fallback, logs, uninstalling, and known limits. **Help > About Tweakinator 5000…** shows the version, publisher, a link to this GitHub project, and the license.
 
 A small Help link on each tweak card opens the matching topic.
+
+## New cards in the next release (unreleased)
+
+Four cards are queued for the next version: **Turn off the advertising ID** (on by default), and the opt-in **Solid black taskbar**, **Faster menus** and **Taskbar click opens last active window**. They are described in the [root README](../README.md) and the [CHANGELOG](../CHANGELOG.md) (Unreleased), each has an in-app Help topic, and the kit scripts are listed in the [PowerShell kit](../scripts/README.md).

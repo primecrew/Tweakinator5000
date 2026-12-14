@@ -35,6 +35,10 @@ pub const KIT: &[(&str, &str)] = &[
     ("scripts/Disable-AccountNags.ps1", include_str!("../../scripts/Disable-AccountNags.ps1")),
     ("scripts/Set-LocalAccountOnly.ps1", include_str!("../../scripts/Set-LocalAccountOnly.ps1")),
     ("scripts/Disable-RecallClickToDo.ps1", include_str!("../../scripts/Disable-RecallClickToDo.ps1")),
+    ("scripts/Disable-AdvertisingId.ps1", include_str!("../../scripts/Disable-AdvertisingId.ps1")),
+    ("scripts/Set-BlackTaskbar.ps1", include_str!("../../scripts/Set-BlackTaskbar.ps1")),
+    ("scripts/Set-MenuShowDelay.ps1", include_str!("../../scripts/Set-MenuShowDelay.ps1")),
+    ("scripts/Enable-TaskbarLastActiveClick.ps1", include_str!("../../scripts/Enable-TaskbarLastActiveClick.ps1")),
     ("scripts/Clear-SoftwareDistribution.ps1", include_str!("../../scripts/Clear-SoftwareDistribution.ps1")),
     ("scripts/Set-UpdateWindow.ps1", include_str!("../../scripts/Set-UpdateWindow.ps1")),
     ("scripts/Remove-OneDrive.ps1", include_str!("../../scripts/Remove-OneDrive.ps1")),
@@ -101,7 +105,8 @@ if ($busy) { Write-Warning 'Reboot pending / servicing in progress - cleanup ski
         }
         for it in REG.iter().filter(|i| i.cat == c && !(o.policy_only && i.level == Level::Hard)) {
             let v = match it.val {
-                Val::D(d) => d.to_string(),
+                // A DWord above 0x7FFFFFFF is passed as the signed 32-bit pattern (PowerShell's New-ItemProperty rejects the large unsigned number).
+                Val::D(d) => (d as i32).to_string(),
                 Val::S(t) => q(t),
             };
             let line = format!("Set-Reg {} {} {} {}\n", q(it.path), q(it.name), it.val.kind(), v);
@@ -161,6 +166,15 @@ Write-Host '[INFO] Restart Explorer to see the classic menu. This may break afte
                 s.push_str(r#"$k='HKCU:\Software\Classes\CompressedFolder\CLSID'; if(-not (Test-Path -LiteralPath $k)){ New-Item -Path $k -Force | Out-Null }; New-ItemProperty -LiteralPath $k -Name '(default)' -PropertyType String -Value '' -Force | Out-Null; Write-Host "[SET] $k\(default) -> empty (system zip support is not deleted)"
 "#);
             }
+            Cat::BlackTaskbar => {
+                s.push_str(r#"$k='HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent'; $b=(Get-ItemProperty -LiteralPath $k -Name AccentPalette -ErrorAction SilentlyContinue).AccentPalette
+if($b -is [byte[]] -and $b.Length -eq 32){ $p=[byte[]]$b.Clone() } else { $p=[byte[]](0xb0,0xb2,0xb4,0xff,0xcc,0xce,0xd0,0xff,0,0,0,0xff,0x90,0x92,0x94,0xff,0,0,0,0xff,0,0,0,0xff,0,0,0,0xff,0,0,0,0xff) }
+foreach($e in 4..6){ foreach($i in 0..2){ $p[$e*4+$i]=0 } }
+if(-not (Test-Path -LiteralPath $k)){ New-Item -Path $k -Force | Out-Null }; New-ItemProperty -LiteralPath $k -Name AccentPalette -PropertyType Binary -Value $p -Force | Out-Null; Write-Host "[SET] $k\AccentPalette -> taskbar and Start shades black (entries 4-6; other colors kept)"
+Write-Host '[INFO] Restart Explorer or sign out if the taskbar does not turn black. Settings > Personalization > Colors overwrites this.'
+"#);
+            }
+            Cat::MenuDelay => s.push_str("Write-Host '[INFO] Sign out and back in for the new menu delay to take effect.'\n"),
             Cat::GodMode => {
                 s.push_str(&format!(
                     "$clsid={};\n",

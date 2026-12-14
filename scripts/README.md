@@ -36,9 +36,15 @@ Logs and recorded originals go under `C:\ProgramData\Win10Tweaks\` (`Logs\` and 
 
 ## Category switches (`Apply-All-Tweaks.ps1`)
 
-Default-on (used when you pass no category switch): `-Updates`, `-Notifications`, `-BlockWin11`, `-Copilot`, `-Spotlight`, `-StartSearch`, `-Scoobe`, `-GodMode`, `-PinWin11`, `-StartLeft`, `-TaskbarSearch`, `-ClassicMenu`, `-TaskView`, `-StartReco`, `-TaskbarCombine`, `-ExplorerThisPC`, `-AccountNags`, `-LocalAccount`, `-Recall`, and `-CleanSoftwareDistribution` (cleanup is skipped with `-SkipCleanup` or `-Unattended`).
+Default-on (used when you pass no category switch): `-Updates`, `-Notifications`, `-BlockWin11`, `-Copilot`, `-Spotlight`, `-StartSearch`, `-Scoobe`, `-GodMode`, `-PinWin11`, `-StartLeft`, `-TaskbarSearch`, `-ClassicMenu`, `-TaskView`, `-StartReco`, `-TaskbarCombine`, `-ExplorerThisPC`, `-AccountNags`, `-LocalAccount`, `-Recall`, `-AdvertisingId`, and `-CleanSoftwareDistribution` (cleanup is skipped with `-SkipCleanup` or `-Unattended`).
 
-Opt-in cards in the app (End task, Snap flyout, Explorer Gallery, Zip folders, Exclude drivers, Pause updates) have their own scripts in this folder but are not in the kit’s default “everything” set.
+Opt-in cards in the app (End task, Snap flyout, Explorer Gallery, Zip folders, Exclude drivers, Pause updates, Solid black taskbar, Menu show delay, Taskbar last active click) have their own scripts in this folder but are not in the kit’s default “everything” set:
+
+- `Set-BlackTaskbar.ps1` — dark Windows mode, accent on the taskbar, transparency off, black accent. Writes the manifest values plus `AccentPalette` entries 4 to 6 only, and saves the original palette bytes. Undo with `.\Revert-Tweaks.ps1 -BlackTaskbar`.
+- `Set-MenuShowDelay.ps1` — `MenuShowDelay` = `200` (default `400`; sign out to see it). Undo with `.\Revert-Tweaks.ps1 -MenuDelay`.
+- `Enable-TaskbarLastActiveClick.ps1` — `LastActiveClick=1` (works on Windows 10; some Windows 11 builds ignore it). Undo with `.\Revert-Tweaks.ps1 -LastActiveClick`.
+
+`Disable-AdvertisingId.ps1` (advertising ID off) is default-on and runs with `Apply-All-Tweaks.ps1`; undo with `.\Revert-Tweaks.ps1 -AdvertisingId`.
 
 Other options: `-PolicyOnly`, `-KeepMicrosoft365App`, `-NoRestorePoint`, `-EnableSystemProtection`, `-RegisterReapplyTask`.
 

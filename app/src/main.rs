@@ -1389,6 +1389,10 @@ At line:1 char:1",
                     Cat::AccountNags => "Start_AccountNotifications=0; Windows Backup reminder toast off".into(),
                     Cat::LocalAccount => "NoConnectedUser=1 (block adding or switching this Windows sign-in to a Microsoft account; Store, Xbox and OneDrive can still sign in per app)".into(),
                     Cat::Recall => "AllowRecallEnablement=0, DisableAIDataAnalysis=1, DisableClickToDo=1".into(),
+                    Cat::AdvertisingId => "AdvertisingInfo Enabled=0 and DisabledByGroupPolicy=1".into(),
+                    Cat::BlackTaskbar => "dark Windows mode, accent color on the taskbar, transparency off, black accent (changes your current accent color; Revert puts it back)".into(),
+                    Cat::MenuDelay => "MenuShowDelay=200 (Windows default 400); sign out to see it".into(),
+                    Cat::LastActiveClick => "LastActiveClick=1 (click a taskbar button to open that app's last active window)".into(),
                     _ => String::new(),
                 };
                 let mut line = format!("• {}", c.title());
@@ -2199,6 +2203,18 @@ At line:1 char:1",
                                 ui.horizontal_wrapped(|ui| {
                                     ui.add_space(26.0);
                                     ui.add(egui::Label::new(RichText::new("24H2 Home/Pro ended updates on 13 October 2026. Pinning 24H2 does not invent security updates.").small().color(k.warn)).wrap());
+                                });
+                            }
+                            if c == Cat::BlackTaskbar {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.add_space(26.0);
+                                    ui.add(egui::Label::new(RichText::new("Changes your accent color. Revert puts your original colors back.").small().color(k.muted)).wrap());
+                                });
+                            }
+                            if c == Cat::LastActiveClick && sys::is_windows_11() {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.add_space(26.0);
+                                    ui.add(egui::Label::new(RichText::new("Some Windows 11 builds ignore this setting. Verify shows a warning rather than a failure.").small().color(k.warn)).wrap());
                                 });
                             }
                             if c == Cat::Updates && sys::is_windows_11() {

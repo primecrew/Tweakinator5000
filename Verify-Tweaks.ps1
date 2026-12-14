@@ -43,6 +43,14 @@ foreach ($e in Get-TweakManifest) {
     }
 }
 
+# Solid black taskbar: AccentPalette entries 4-6 (only checked once the tweak has been applied by this kit)
+if ((Get-TweakState).ContainsKey("BIN|$($script:AccentKey)|$($script:AccentPalette)")) {
+    $pal = Get-RegValueInfo -Path $script:AccentKey -Name $script:AccentPalette
+    $palItem = "$($script:AccentKey)\$($script:AccentPalette)"
+    if ($pal.Existed -and $pal.Kind -eq 'Binary' -and (Test-TweakPaletteBlack ([byte[]]$pal.Value))) { Add-Result 'BlackTaskbar' $palItem 'PASS' 'entries 4-6 (Start and taskbar shades) are black' }
+    else { Add-Result 'BlackTaskbar' $palItem 'FAIL' 'entries 4-6 are not black (Windows or a Settings color change reset them; re-run scripts\Set-BlackTaskbar.ps1)' }
+}
+
 # Services
 foreach ($svc in Get-TweakServiceManifest) {
     $i = Get-ServiceStartInfo -Name $svc.Name

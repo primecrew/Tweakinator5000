@@ -14,7 +14,7 @@
   .\Revert-Tweaks.ps1 -Updates      # re-enable Windows Update only (e.g. to install ESU patches)
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
-param([switch]$Updates, [switch]$Notifications, [switch]$BlockWin11, [switch]$Copilot, [switch]$Spotlight, [switch]$StartSearch, [switch]$Scoobe, [switch]$GodMode, [switch]$AccountNags, [switch]$LocalAccount, [switch]$ReapplyTask)
+param([switch]$Updates, [switch]$Notifications, [switch]$BlockWin11, [switch]$Copilot, [switch]$Spotlight, [switch]$StartSearch, [switch]$Scoobe, [switch]$GodMode, [switch]$AccountNags, [switch]$LocalAccount, [switch]$AdvertisingId, [switch]$BlackTaskbar, [switch]$MenuDelay, [switch]$LastActiveClick, [switch]$ReapplyTask)
 
 $here = Split-Path -Parent $PSCommandPath
 . (Join-Path $here 'scripts\TweakCommon.ps1')
@@ -30,6 +30,7 @@ $cats = @()
 if ($Updates) { $cats += 'Updates' }; if ($Notifications) { $cats += 'Notifications' }; if ($BlockWin11) { $cats += 'BlockWin11' }
 if ($Copilot) { $cats += 'Copilot' }; if ($Spotlight) { $cats += 'Spotlight' }; if ($StartSearch) { $cats += 'StartSearch' }; if ($Scoobe) { $cats += 'Scoobe' }; if ($GodMode) { $cats += 'GodMode' }
 if ($AccountNags) { $cats += 'AccountNags' }; if ($LocalAccount) { $cats += 'LocalAccount' }
+if ($AdvertisingId) { $cats += 'AdvertisingId' }; if ($BlackTaskbar) { $cats += 'BlackTaskbar' }; if ($MenuDelay) { $cats += 'MenuDelay' }; if ($LastActiveClick) { $cats += 'LastActiveClick' }
 $all = ($cats.Count -eq 0 -and -not $ReapplyTask)
 if ($all) { $cats = @(Get-TweakManifest | ForEach-Object { $_.Category } | Select-Object -Unique); $ReapplyTask = [switch]$true }
 Write-TweakLog "Reverting: $($cats -join ', ')$(if ($ReapplyTask) { ', ReapplyTask' })"
@@ -92,6 +93,11 @@ foreach ($e in Get-TweakManifest | Where-Object { $cats -contains $_.Category })
             Remove-TweakRegistryValue -Path $e.Path -Name $e.Name
         } else { Write-TweakLog "$($e.Path)\$($e.Name) not set by this kit (now $(Format-RegInfo $cur)) - left alone" 'SKIP' }
     }
+}
+
+if ($cats -contains 'BlackTaskbar') {
+    Write-TweakLog '--- Solid black taskbar: AccentPalette ---'
+    Restore-TweakBlackPalette
 }
 
 if ($cats -contains 'Copilot') {

@@ -187,10 +187,13 @@ function Restore-TweakRegistryEntry {
     $cur = Format-RegInfo (Get-RegValueInfo -Path $Entry.Path -Name $Entry.Name)
     if ($Entry.Existed) {
         $kind = $Entry.ValueKind; if ($kind -eq 'MultiString') { $kind = 'MultiString' }
+        $val = $Entry.Value
+        # A DWord above 0x7FFFFFFF (the Rust app records e.g. 4278190080 for 0xFF000000) must go in as the signed 32-bit pattern.
+        if ($kind -eq 'DWord' -and [int64]$val -gt 2147483647) { $val = [int]([int64]$val - 4294967296) }
         if ($PSCmdlet.ShouldProcess($target, "Restore original $($Entry.Value) ($kind)")) {
             try {
                 if (-not (Test-Path -LiteralPath $Entry.Path)) { New-Item -Path $Entry.Path -Force | Out-Null }
-                New-ItemProperty -LiteralPath $Entry.Path -Name $Entry.Name -PropertyType $kind -Value $Entry.Value -Force -ErrorAction Stop | Out-Null
+                New-ItemProperty -LiteralPath $Entry.Path -Name $Entry.Name -PropertyType $kind -Value $val -Force -ErrorAction Stop | Out-Null
                 Write-TweakLog "$target : $cur -> $($Entry.Value) ($kind) [original restored]" 'SET'
                 Remove-TweakStateEntry -Id $Id
             } catch { Write-TweakLog "$target : restore failed ($($_.Exception.Message))" 'ERROR' }
@@ -213,6 +216,84 @@ function Remove-TweakRegistryValue {
             Write-TweakLog "$target : $(Format-RegInfo $info) -> <absent>" 'SET'
         } catch { Write-TweakLog "$target : delete failed ($($_.Exception.Message))" 'ERROR' }
     } else { Write-TweakLog "$target : $(Format-RegInfo $info) -> <absent>" 'WHATIF' }
+}
+
+# ---------------- solid black taskbar: AccentPalette (REG_BINARY) ----------------
+# AccentPalette is 8 x RGBA (32 bytes). Entries 4, 5 and 6 (bytes 16..27) are the Start / taskbar shades.
+# Only those three are changed (RGB -> 0, alpha kept); the original 32 bytes are saved as hex under BIN|<path>|<name>.
+$script:AccentKey      = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent'
+$script:AccentPalette  = 'AccentPalette'
+$script:PaletteFallback = [byte[]](0xb0,0xb2,0xb4,0xff, 0xcc,0xce,0xd0,0xff, 0x00,0x00,0x00,0xff, 0x90,0x92,0x94,0xff, 0x00,0x00,0x00,0xff, 0x00,0x00,0x00,0xff, 0x00,0x00,0x00,0xff, 0x00,0x00,0x00,0xff)
+
+function ConvertTo-TweakHex {
+    param([byte[]]$Bytes)
+    (($Bytes | ForEach-Object { $_.ToString('x2') }) -join '')
+}
+
+function ConvertFrom-TweakHex {
+    param([string]$Hex)
+    if (-not $Hex -or ($Hex.Length % 2) -ne 0) { return $null }
+    $b = New-Object 'byte[]' ($Hex.Length / 2)
+    for ($i = 0; $i -lt $b.Length; $i++) { $b[$i] = [Convert]::ToByte($Hex.Substring(2 * $i, 2), 16) }
+    return ,$b
+}
+
+function Get-TweakBlackPalette {
+    param([byte[]]$Original)
+    $p = [byte[]]$script:PaletteFallback.Clone()
+    if ($Original -and $Original.Length -eq 32) { $p = [byte[]]$Original.Clone() }
+    foreach ($e in 4..6) { foreach ($i in 0..2) { $p[$e * 4 + $i] = 0 } }
+    return ,$p
+}
+
+function Test-TweakPaletteBlack {
+    param($Bytes)
+    if (-not $Bytes -or $Bytes.Length -ne 32) { return $false }
+    foreach ($e in 4..6) { foreach ($i in 0..2) { if ($Bytes[$e * 4 + $i] -ne 0) { return $false } } }
+    return $true
+}
+
+function Set-TweakBlackPalette {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([string]$Category = 'BlackTaskbar')
+    $name = $script:AccentPalette; $target = "$($script:AccentKey)\$name"
+    $cur = Get-RegValueInfo -Path $script:AccentKey -Name $name
+    if ($cur.Existed -and $cur.Kind -ne 'Binary') { Write-TweakLog "$target is not a binary value; left alone" 'WARN'; return }
+    $orig = $null; if ($cur.Existed) { $orig = [byte[]]$cur.Value }
+    if (Test-TweakPaletteBlack $orig) { Write-TweakLog "$target already black for the taskbar and Start" 'SKIP'; return }
+    $new = Get-TweakBlackPalette -Original $orig
+    if ($PSCmdlet.ShouldProcess($target, 'Set taskbar and Start shades (entries 4-6) to black; other colors kept')) {
+        try {
+            $hex = $null; if ($orig) { $hex = ConvertTo-TweakHex $orig }
+            Save-TweakOriginal -Id "BIN|$($script:AccentKey)|$name" -Data @{ Category = $Category; Kind = 'RegistryBinary'; Path = $script:AccentKey; Name = $name; Existed = $cur.Existed; Hex = $hex }
+            if (-not (Test-Path -LiteralPath $script:AccentKey)) { New-Item -Path $script:AccentKey -Force -ErrorAction Stop | Out-Null }
+            New-ItemProperty -LiteralPath $script:AccentKey -Name $name -PropertyType Binary -Value $new -Force -ErrorAction Stop | Out-Null
+            Write-TweakLog "$target : $(if ($cur.Existed) { '32 bytes' } else { '<absent>' }) -> taskbar and Start shades black (entries 4-6; other colors kept)" 'SET'
+        } catch { Write-TweakLog "$target : failed to set ($($_.Exception.Message))" 'ERROR' }
+    } else { Write-TweakLog "$target : -> taskbar and Start shades black" 'WHATIF' }
+}
+
+function Restore-TweakBlackPalette {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param()
+    $name = $script:AccentPalette; $target = "$($script:AccentKey)\$name"; $id = "BIN|$($script:AccentKey)|$name"
+    $state = Get-TweakState
+    if (-not $state.ContainsKey($id)) { Write-TweakLog "$target not changed by this kit (no recorded original); left alone" 'SKIP'; return }
+    $e = $state[$id]
+    if ($e.Existed) {
+        $bytes = ConvertFrom-TweakHex ([string]$e.Hex)
+        if (-not $bytes) { Write-TweakLog "$target : saved original is unreadable; left alone" 'WARN'; return }
+        if ($PSCmdlet.ShouldProcess($target, "Restore original $($bytes.Length) bytes")) {
+            try {
+                New-ItemProperty -LiteralPath $script:AccentKey -Name $name -PropertyType Binary -Value ([byte[]]$bytes) -Force -ErrorAction Stop | Out-Null
+                Write-TweakLog "$target : restored original $($bytes.Length) bytes [original restored]" 'SET'
+                Remove-TweakStateEntry -Id $id
+            } catch { Write-TweakLog "$target : restore failed ($($_.Exception.Message))" 'ERROR' }
+        } else { Write-TweakLog "$target : restore original $($bytes.Length) bytes" 'WHATIF' }
+    } else {
+        Remove-TweakRegistryValue -Path $script:AccentKey -Name $name
+        if (-not $WhatIfPreference) { Remove-TweakStateEntry -Id $id }
+    }
 }
 
 # ---------------- services ----------------
@@ -466,6 +547,20 @@ function Get-TweakManifest {
         @('AccountNags', $adv, 'Start_AccountNotifications', 'DWord', 0, 'Core', 22000),
         @('AccountNags', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Notifications\Settings\Windows.SystemToast.BackupReminder', 'Enabled', 'DWord', 0, 'Core'),
         @('LocalAccount', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', 'NoConnectedUser', 'DWord', 1, 'Core'),
+        # Advertising ID off (Windows 10 and 11). The policy is BestEffort: Microsoft scopes it to some editions.
+        @('AdvertisingId', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo', 'Enabled', 'DWord', 0, 'Core'),
+        @('AdvertisingId', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo', 'DisabledByGroupPolicy', 'DWord', 1, 'BestEffort'),
+        # Solid black taskbar (opt-in). -16777216 is 0xFF000000 as the signed 32-bit DWord PowerShell reads back.
+        # AccentPalette (binary) is handled by Set-TweakBlackPalette; apps mode (AppsUseLightTheme) is left alone.
+        @('BlackTaskbar', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize', 'SystemUsesLightTheme', 'DWord', 0, 'Core'),
+        @('BlackTaskbar', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize', 'ColorPrevalence', 'DWord', 1, 'Core'),
+        @('BlackTaskbar', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize', 'EnableTransparency', 'DWord', 0, 'Core'),
+        @('BlackTaskbar', $script:AccentKey, 'StartColorMenu', 'DWord', -16777216, 'Core'),
+        @('BlackTaskbar', $script:AccentKey, 'AccentColorMenu', 'DWord', -16777216, 'Core'),
+        # Menu show delay (opt-in): REG_SZ milliseconds, Windows default '400'. Read at sign-in.
+        @('MenuDelay', 'HKCU:\Control Panel\Desktop', 'MenuShowDelay', 'String', '200', 'Core'),
+        # Taskbar click opens the last active window (opt-in). Works on Windows 10; some Windows 11 builds ignore it.
+        @('LastActiveClick', $adv, 'LastActiveClick', 'DWord', 1, 'BestEffort'),
         @('Recall', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', 'AllowRecallEnablement', 'DWord', 0, 'Core', 22000),
         @('Recall', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', 'DisableAIDataAnalysis', 'DWord', 1, 'Core', 22000),
         @('Recall', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', 'DisableClickToDo', 'DWord', 1, 'Core', 22000)
