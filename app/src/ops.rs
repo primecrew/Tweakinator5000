@@ -1427,6 +1427,162 @@ fn revert_black_taskbar(log: &mut Log) {
     }
 }
 
+
+// ---------------- Windows AI Components Host (WSAIFabricSvc) ----------------
+// Stops the service and sets it to Manual (never Disabled). Original start type, including
+// delayed auto-start, is saved as SVC|WSAIFabricSvc (same format as the update-service entries).
+
+const AI_SVC: &str = sys::AI_HOST_SERVICE;
+
+fn ai_state_id() -> String {
+    format!("SVC|{AI_SVC}")
+}
+
+fn start_name(start: u32, delayed: bool) -> String {
+    match (start, delayed) {
+        (2, true) => "Automatic (Delayed Start)".into(),
+        (2, false) => "Automatic".into(),
+        (3, _) => "Manual".into(),
+        (4, _) => "Disabled".into(),
+        (v, _) => format!("Start={v}"),
+    }
+}
+
+fn ai_process_line() -> String {
+    let (n, bytes, unread) = sys::process_stats(sys::AI_HOST_PROCESS);
+    let mem = if unread > 0 && unread == n {
+        "memory not readable".to_string()
+    } else if unread > 0 {
+        format!("{:.0} MB working set ({} not readable)", bytes as f64 / 1048576.0, unread)
+    } else {
+        format!("{:.0} MB working set", bytes as f64 / 1048576.0)
+    };
+    format!("{} {} process(es), {mem}", n, sys::AI_HOST_PROCESS)
+}
+
+fn apply_ai_host(log: &mut Log) {
+    let target = format!("Service {AI_SVC}");
+    if !sys::is_windows_11() || !sys::svc_exists(AI_SVC) {
+        log.w(Lvl::Skip, format!("{target} is not present on this PC (Windows 11 24H2 or later only); nothing changed"));
+        return;
+    }
+    let cfg = match sys::svc_config(AI_SVC) {
+        Ok(c) => c,
+        Err(e) => {
+            log.error(Cat::AiHost, &target, "couldn't read the configuration of", &e);
+            return;
+        }
+    };
+    let before = start_name(cfg.start, cfg.delayed);
+    if cfg.start == 4 {
+        log.w(Lvl::Skip, format!("{target} is Disabled already; left alone (this tweak never sets Disabled)"));
+    } else if cfg.start == 3 {
+        log.w(Lvl::Skip, format!("{target} start type already = Manual"));
+    } else {
+        let d = match sys::reg_get(&svc_key(AI_SVC), "DelayedAutostart") {
+            Cur::D(v) => json!(v),
+            _ if cfg.delayed => json!(1),
+            _ => Value::Null,
+        };
+        record_once(&ai_state_id(), obj(json!({"Category": "AiHost", "Kind": "Service", "Name": AI_SVC, "Start": cfg.start, "DelayedAutostart": d})));
+        match sys::svc_set_start(AI_SVC, 3, false) {
+            Ok(()) => {
+                let now = sys::svc_config(AI_SVC).map(|c| c.start).unwrap_or(0);
+                if now == 3 {
+                    log.w(Lvl::Set, format!("{target} start type : {before} -> Manual (via the Service Control Manager)"));
+                } else {
+                    log.error(Cat::AiHost, &target, "couldn't change the start type of", &format!("still Start={now}"));
+                }
+            }
+            Err(e) => log.error(Cat::AiHost, &target, "couldn't change the start type of", &e),
+        }
+    }
+    match sys::svc_stop(AI_SVC) {
+        Ok(true) => log.w(Lvl::Set, format!("{target} : Running -> Stopped")),
+        Ok(false) => log.w(Lvl::Skip, format!("{target} was not running")),
+        Err(e) => log.w(Lvl::Warn, format!("{target} : could not stop it now ({e}). With start type Manual it will not start by itself after the next restart.")),
+    }
+    log.w(Lvl::Info, format!("Now: {}", ai_process_line()));
+    log.w(Lvl::Warn, "Recall, Click to Do, semantic search and similar AI features may stop working while this service is stopped. Windows may start the service again, and an update may reset its start type; Apply this card again if that happens.");
+}
+
+fn revert_ai_host(log: &mut Log) {
+    let target = format!("Service {AI_SVC}");
+    if !sys::svc_exists(AI_SVC) {
+        log.w(Lvl::Skip, format!("{target} is not present on this PC; nothing to revert"));
+        return;
+    }
+    let id = ai_state_id();
+    let st = load_state();
+    let Some(e) = st.get(&id) else {
+        log.w(Lvl::Skip, format!("{target} was not changed by this app (no recorded original); left alone"));
+        return;
+    };
+    let start = num(&e["Start"]).unwrap_or(3);
+    let delayed = num(&e["DelayedAutostart"]) == Some(1);
+    let cur = sys::svc_config(AI_SVC).ok();
+    if cur.map(|c| (c.start, c.start == 2 && c.delayed)) == Some((start, start == 2 && delayed)) {
+        log.w(Lvl::Skip, format!("{target} start type already = {}", start_name(start, delayed)));
+    } else {
+        match sys::svc_set_start(AI_SVC, start, delayed) {
+            Ok(()) => log.w(Lvl::Set, format!("{target} start type : {} -> {} [original restored]", cur.map(|c| start_name(c.start, c.delayed)).unwrap_or_default(), start_name(start, delayed))),
+            Err(x) => {
+                log.error(Cat::AiHost, &target, "couldn't restore the start type of", &x);
+                return;
+            }
+        }
+    }
+    if start == 2 {
+        match sys::svc_start_now(AI_SVC) {
+            Ok(()) => log.w(Lvl::Set, format!("{target} : started again (it was Automatic before)")),
+            Err(x) => log.w(Lvl::Warn, format!("{target} : could not start it now ({x}); it starts at the next boot")),
+        }
+    } else {
+        log.w(Lvl::Info, format!("{target} : original start type was not Automatic, so it is not started now"));
+    }
+    forget(&id);
+}
+
+fn verify_ai_host(log: &mut Log, ctx: ViewCtx) {
+    if !Cat::AiHost.is_visible(ctx) {
+        return;
+    }
+    let target = format!("[AiHost] Service {AI_SVC}");
+    match sys::svc_config(AI_SVC) {
+        Ok(c) if c.start == 3 => log.w(Lvl::Pass, format!("{target} start type = Manual")),
+        Ok(c) if c.start == 4 => log.w(Lvl::Pass, format!("{target} start type = Disabled (set outside this app)")),
+        Ok(c) => log.w(Lvl::Fail, format!("{target} start type = {} (not Manual)", start_name(c.start, c.delayed))),
+        Err(e) => log.w(Lvl::Warn, format!("{target} : could not read the configuration ({e})")),
+    }
+    if let Ok(s) = sys::svc_state(AI_SVC) {
+        if s == "Running" {
+            log.w(Lvl::Warn, format!("{target} is running again (Windows may restart it; Apply this card again to stop it)"));
+        } else {
+            log.w(Lvl::Info, format!("{target} status: {s}"));
+        }
+    }
+    let (n, _, _) = sys::process_stats(sys::AI_HOST_PROCESS);
+    let line = ai_process_line();
+    if n == 0 {
+        log.w(Lvl::Pass, format!("[AiHost] {line}"));
+    } else {
+        log.w(Lvl::Warn, format!("[AiHost] {line} (still running or started again)"));
+    }
+}
+
+// ---------------- Memory for graphics and AI acceleration (IntelligentCarveout): detection only ----------------
+
+fn unified_memory_report(log: &mut Log, ctx: ViewCtx) {
+    if !Cat::UnifiedMemory.is_visible(ctx) {
+        return;
+    }
+    match sys::unified_memory_dll() {
+        Some(p) => log.w(Lvl::Info, format!("[UnifiedMemory] {p} is present: this Windows build ships the unified-memory Settings handler.")),
+        None => log.w(Lvl::Info, "[UnifiedMemory] SettingsHandlers_UnifiedMemory.dll is not present."),
+    }
+    log.w(Lvl::Info, "[UnifiedMemory] Microsoft has not documented where the \"Memory for graphics and AI acceleration\" setting is stored, so its current value is not read and nothing is changed. Detection only.");
+}
+
 fn maybe_restart_explorer(log: &mut Log, cats: &[Cat], o: Opts) {
     if !o.restart_explorer {
         return;
@@ -1499,6 +1655,8 @@ pub fn apply(log: &mut Log, cats: &[Cat], o: Opts) {
                 apply_reg(log, c);
             }
             Cat::BlackTaskbar => apply_black_taskbar(log),
+            Cat::AiHost => apply_ai_host(log),
+            Cat::UnifiedMemory => unified_memory_report(log, ViewCtx { build: sys::os_build(), expert: true, home: sys::is_home_edition(), recall: sys::recall_present(), ai_host: sys::ai_host_present(), unified_memory: sys::unified_memory_present() }),
             Cat::MenuDelay => {
                 apply_reg(log, c);
                 log.w(Lvl::Info, "Sign out and back in for the new menu delay to take effect.");
@@ -1973,6 +2131,8 @@ pub fn verify(log: &mut Log, ctx: ViewCtx) {
             log.w(Lvl::Fail, format!("{t} entries 4-6 are not black (now {})", sys::reg_get(ACCENT_KEY, ACCENT_PALETTE).show()));
         }
     }
+    verify_ai_host(log, ctx);
+    unified_memory_report(log, ctx);
     let [p, f, w] = log.counts;
     log.w(Lvl::Info, format!("PASS {p}  FAIL {f}  WARN {w}"));
     log.done(format!("Verify: PASS {p} FAIL {f} WARN {w}"));
@@ -2076,6 +2236,12 @@ pub fn check_states(admin: bool, ctx: ViewCtx) -> Vec<(Cat, CatCheck)> {
             t(&mut tallies, Cat::ZipFolders).pass();
         } else {
             t(&mut tallies, Cat::ZipFolders).fail("per-user zip-folder override");
+        }
+    }
+    if Cat::AiHost.is_visible(ctx) {
+        match sys::svc_config(sys::AI_HOST_SERVICE) {
+            Ok(c) if c.start == 3 || c.start == 4 => t(&mut tallies, Cat::AiHost).pass(),
+            _ => t(&mut tallies, Cat::AiHost).fail("WSAIFabricSvc start type is not Manual"),
         }
     }
     if Cat::BlackTaskbar.is_visible(ctx) {
@@ -2312,6 +2478,12 @@ pub fn revert(log: &mut Log, cats: &[Cat]) {
     if cats.contains(&Cat::BlackTaskbar) {
         revert_black_taskbar(log);
     }
+    if cats.contains(&Cat::AiHost) {
+        revert_ai_host(log);
+    }
+    if cats.contains(&Cat::UnifiedMemory) {
+        unified_memory_report(log, ViewCtx { build: sys::os_build(), expert: true, home: sys::is_home_edition(), recall: sys::recall_present(), ai_host: sys::ai_host_present(), unified_memory: sys::unified_memory_present() });
+    }
     if cats.contains(&Cat::PinWin11) {
         // TargetReleaseVersionInfo is not in REG; revert the recorded value.
         let it = RegItem { cat: Cat::PinWin11, path: WU_POL, name: PIN_INFO, val: Val::S(""), level: Level::Core, min_build: 0, covered_by: None };
@@ -2401,7 +2573,7 @@ mod check_tests {
         let state = state_path();
         let log_dir = root_dir().join("Logs");
         let before = (state.exists(), std::fs::read_dir(&log_dir).map(|d| d.count()).unwrap_or(0));
-        let ctx = ViewCtx { build: sys::os_build(), expert: true, home: sys::is_home_edition(), recall: true };
+        let ctx = ViewCtx { build: sys::os_build(), expert: true, home: sys::is_home_edition(), recall: true, ai_host: true, unified_memory: true };
         let res = check_states(false, ctx);
         let after = (state.exists(), std::fs::read_dir(&log_dir).map(|d| d.count()).unwrap_or(0));
         assert_eq!(before, after, "the check must not create state.json or log files");

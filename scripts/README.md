@@ -43,6 +43,8 @@ Opt-in cards in the app (End task, Snap flyout, Explorer Gallery, Zip folders, E
 - `Set-BlackTaskbar.ps1` — dark Windows mode, accent on the taskbar, transparency off, black accent. Writes the manifest values plus `AccentPalette` entries 4 to 6 only, and saves the original palette bytes. Undo with `.\Revert-Tweaks.ps1 -BlackTaskbar`.
 - `Set-MenuShowDelay.ps1` — `MenuShowDelay` = `200` (default `400`; sign out to see it). Undo with `.\Revert-Tweaks.ps1 -MenuDelay`.
 - `Enable-TaskbarLastActiveClick.ps1` — `LastActiveClick=1` (works on Windows 10; some Windows 11 builds ignore it). Undo with `.\Revert-Tweaks.ps1 -LastActiveClick`.
+- `Set-AiComponentsHostManual.ps1` — stops the Windows AI Components Host (`WSAIFabricSvc`) and sets it to Manual, never Disabled (opt-in, Windows 11 with that service only). Saves the original start type, including delayed auto-start. Undo with `.\Revert-Tweaks.ps1 -AiHost`. Also `Apply-All-Tweaks.ps1 -AiHost`.
+- `Get-UnifiedMemorySetting.ps1` — read-only: reports whether the unified-memory Settings handler (`SettingsHandlers_UnifiedMemory.dll`) is present. Changes nothing. Also `Apply-All-Tweaks.ps1 -UnifiedMemoryDetect`.
 
 `Disable-AdvertisingId.ps1` (advertising ID off) is default-on and runs with `Apply-All-Tweaks.ps1`; undo with `.\Revert-Tweaks.ps1 -AdvertisingId`.
 

@@ -14,7 +14,7 @@
   .\Revert-Tweaks.ps1 -Updates      # re-enable Windows Update only (e.g. to install ESU patches)
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
-param([switch]$Updates, [switch]$Notifications, [switch]$BlockWin11, [switch]$Copilot, [switch]$Spotlight, [switch]$StartSearch, [switch]$Scoobe, [switch]$GodMode, [switch]$AccountNags, [switch]$LocalAccount, [switch]$AdvertisingId, [switch]$BlackTaskbar, [switch]$MenuDelay, [switch]$LastActiveClick, [switch]$ReapplyTask)
+param([switch]$Updates, [switch]$Notifications, [switch]$BlockWin11, [switch]$Copilot, [switch]$Spotlight, [switch]$StartSearch, [switch]$Scoobe, [switch]$GodMode, [switch]$AccountNags, [switch]$LocalAccount, [switch]$AdvertisingId, [switch]$BlackTaskbar, [switch]$MenuDelay, [switch]$LastActiveClick, [switch]$AiHost, [switch]$ReapplyTask)
 
 $here = Split-Path -Parent $PSCommandPath
 . (Join-Path $here 'scripts\TweakCommon.ps1')
@@ -31,8 +31,10 @@ if ($Updates) { $cats += 'Updates' }; if ($Notifications) { $cats += 'Notificati
 if ($Copilot) { $cats += 'Copilot' }; if ($Spotlight) { $cats += 'Spotlight' }; if ($StartSearch) { $cats += 'StartSearch' }; if ($Scoobe) { $cats += 'Scoobe' }; if ($GodMode) { $cats += 'GodMode' }
 if ($AccountNags) { $cats += 'AccountNags' }; if ($LocalAccount) { $cats += 'LocalAccount' }
 if ($AdvertisingId) { $cats += 'AdvertisingId' }; if ($BlackTaskbar) { $cats += 'BlackTaskbar' }; if ($MenuDelay) { $cats += 'MenuDelay' }; if ($LastActiveClick) { $cats += 'LastActiveClick' }
+if ($AiHost) { $cats += 'AiHost' }
 $all = ($cats.Count -eq 0 -and -not $ReapplyTask)
 if ($all) { $cats = @(Get-TweakManifest | ForEach-Object { $_.Category } | Select-Object -Unique); $ReapplyTask = [switch]$true }
+if ($all) { $cats += 'AiHost' }   # service tweak, not in the registry manifest
 Write-TweakLog "Reverting: $($cats -join ', ')$(if ($ReapplyTask) { ', ReapplyTask' })"
 
 # Remove the re-apply task first so it can't re-apply mid-revert
@@ -92,6 +94,35 @@ foreach ($e in Get-TweakManifest | Where-Object { $cats -contains $_.Category })
             Write-TweakLog "No recorded original for $($e.Path)\$($e.Name); deleting (Windows falls back to its default)" 'WARN'
             Remove-TweakRegistryValue -Path $e.Path -Name $e.Name
         } else { Write-TweakLog "$($e.Path)\$($e.Name) not set by this kit (now $(Format-RegInfo $cur)) - left alone" 'SKIP' }
+    }
+}
+
+if ($cats -contains 'AiHost') {
+    Write-TweakLog '--- Windows AI Components Host (WSAIFabricSvc) ---'
+    $aiName = 'WSAIFabricSvc'; $aiId = "SVC|$aiName"
+    $aiInfo = Get-ServiceStartInfo -Name $aiName
+    $aiState = Get-TweakState
+    if (-not $aiInfo) { Write-TweakLog "Service $aiName is not present on this PC - nothing to revert" 'SKIP' }
+    elseif (-not $aiState.ContainsKey($aiId)) { Write-TweakLog "Service $aiName was not changed by this kit (no recorded original) - left alone" 'SKIP' }
+    else {
+        $e = $aiState[$aiId]
+        $orig = [int]$e.Start
+        $del = $null; if ($null -ne $e.DelayedAutostart) { $del = [int]$e.DelayedAutostart }
+        $names = @{ 2 = 'Automatic'; 3 = 'Manual'; 4 = 'Disabled' }
+        if ([int]$aiInfo.Start -eq $orig -and -not ($orig -eq 2 -and $del -eq 1 -and $aiInfo.DelayedAutostart -ne 1)) {
+            Write-TweakLog "Service $aiName start type already = $($names[$orig])" 'SKIP'
+        } elseif ($PSCmdlet.ShouldProcess("Service $aiName", "Restore start type $($names[$orig])")) {
+            try {
+                Set-Service -Name $aiName -StartupType $names[$orig] -ErrorAction Stop
+                if ($orig -eq 2 -and $null -ne $del) { Set-ItemProperty -LiteralPath $aiInfo.RegPath -Name DelayedAutostart -Value $del -Type DWord -ErrorAction SilentlyContinue }
+                Write-TweakLog "Service $aiName start type : restored $($names[$orig])" 'SET'
+            } catch { Write-TweakLog "Service $aiName : could not restore the start type ($($_.Exception.Message))" 'ERROR' }
+        } else { Write-TweakLog "Service $aiName start type : restored $($names[$orig])" 'WHATIF' }
+        if ($orig -eq 2 -and -not $WhatIfPreference) {
+            try { Start-Service -Name $aiName -ErrorAction Stop; Write-TweakLog "Service $aiName : started again (it was Automatic before)" 'SET' }
+            catch { Write-TweakLog "Service $aiName : could not start it now ($($_.Exception.Message)); it starts at the next boot" 'WARN' }
+        }
+        if (-not $WhatIfPreference -and [int](Get-ServiceStartInfo -Name $aiName).Start -eq $orig) { Remove-TweakStateEntry -Id $aiId }
     }
 }
 

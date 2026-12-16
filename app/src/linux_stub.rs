@@ -207,6 +207,7 @@ pub mod ops {
             (Cat::BlackTaskbar, mk(0, &["Explorer\\Accent\\AccentPalette"])),
             (Cat::MenuDelay, mk(0, &["Desktop\\MenuShowDelay"])),
             (Cat::LastActiveClick, mk(0, &["Advanced\\LastActiveClick"])),
+            (Cat::AiHost, mk(0, &["WSAIFabricSvc start type is not Manual"])),
         ]
     }
     pub fn apply(log: &mut Log, _cats: &[Cat], _o: Opts) {
@@ -301,6 +302,18 @@ pub mod sys {
     }
     pub fn recall_present() -> bool {
         true
+    }
+    pub const AI_HOST_SERVICE: &str = "WSAIFabricSvc";
+    pub const AI_HOST_PROCESS: &str = "WorkloadsSessionHost.exe";
+    /// Preview: pretend the service exists unless TWEAK_PREVIEW_NO_AI=1.
+    pub fn ai_host_present() -> bool {
+        std::env::var_os("TWEAK_PREVIEW_NO_AI").is_none()
+    }
+    pub fn unified_memory_dll() -> Option<String> {
+        std::env::var_os("TWEAK_PREVIEW_NO_AI").is_none().then(|| r"C:\Windows\System32\SettingsHandlers_UnifiedMemory.dll".to_string())
+    }
+    pub fn unified_memory_present() -> bool {
+        unified_memory_dll().is_some()
     }
     pub fn archive_app_registered() -> Option<String> {
         Some("7-Zip".into())

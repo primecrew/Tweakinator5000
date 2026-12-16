@@ -107,6 +107,8 @@ pub fn id_for(c: Cat) -> &'static str {
         Cat::BlackTaskbar => ID_BLACKTASKBAR,
         Cat::MenuDelay => ID_MENUDELAY,
         Cat::LastActiveClick => ID_LASTACTIVECLICK,
+        Cat::AiHost => ID_AIHOST,
+        Cat::UnifiedMemory => ID_UNIFIEDMEMORY,
         Cat::OneDrive => ID_ONEDRIVE,
     }
 }
@@ -143,6 +145,8 @@ pub fn tip_for(c: Cat) -> &'static str {
         Cat::BlackTaskbar => "Makes the taskbar solid black using dark mode, the accent color on the taskbar, and no transparency. Changes your accent color; Revert puts it back. Optional, off by default. Click for details.",
         Cat::MenuDelay => "Makes menus open sooner when you hover over them (200 ms instead of 400). Takes effect after you sign out and back in. Optional, off by default. Click for details.",
         Cat::LastActiveClick => "Clicking a taskbar button opens that app’s last active window instead of the thumbnail list. Works on Windows 10; some Windows 11 builds ignore it. Optional, off by default. Click for details.",
+        Cat::AiHost => "Stops the Windows AI Components Host (WSAIFabricSvc) and sets it to Manual, so it does not preload AI models into memory. Windows 11 with that service only. Optional, off by default. Click for details.",
+        Cat::UnifiedMemory => "Checks whether this PC has the hidden “Memory for graphics and AI acceleration” feature and reports it. Read-only: it changes nothing. Click for details.",
         Cat::OneDrive => "A guided wizard to stop OneDrive and remove it. Your files are never deleted. Click for details.",
     }
 }
@@ -192,6 +196,8 @@ const TOPICS: &[Topic] = &[
     Topic { id: ID_BLACKTASKBAR, title: "Solid black taskbar", prose: BLACKTASKBAR, cat: Some(Cat::BlackTaskbar) },
     Topic { id: ID_MENUDELAY, title: "Faster menus (menu show delay)", prose: MENUDELAY, cat: Some(Cat::MenuDelay) },
     Topic { id: ID_LASTACTIVECLICK, title: "Taskbar click opens last active window", prose: LASTACTIVECLICK, cat: Some(Cat::LastActiveClick) },
+    Topic { id: ID_AIHOST, title: "Stop the Windows AI Components Host preloading AI models", prose: AIHOST, cat: Some(Cat::AiHost) },
+    Topic { id: ID_UNIFIEDMEMORY, title: "Memory for graphics and AI acceleration (detect only)", prose: UNIFIEDMEMORY, cat: Some(Cat::UnifiedMemory) },
     Topic { id: ID_RECALL, title: "Turn off Recall and Click to Do", prose: RECALL, cat: Some(Cat::Recall) },
     Topic { id: ID_TEMPCLEAN, title: "Clean temp files", prose: TEMPCLEAN, cat: None },
     Topic { id: ID_BROWSERCACHE, title: "Clean browser cache", prose: BROWSERCACHE, cat: None },
@@ -1595,3 +1601,37 @@ Reboot, then click Verify.
 Log files live in C:\\ProgramData\\Win10Tweaks\\Logs. File > Open logs folder opens that folder. The on-screen Copy button on the log copies what you see (in Expert mode that includes the quieter technical detail on each line).
 ";
 
+
+pub const ID_AIHOST: &str = "tweak-aihost";
+pub const ID_UNIFIEDMEMORY: &str = "tweak-unifiedmemory";
+
+const AIHOST: &str = "\
+Stops the Windows AI Components Host (service name WSAIFabricSvc) from preloading AI models into memory. On some Windows 11 PCs it starts several WorkloadsSessionHost.exe processes that together can hold several GB of RAM even when no AI feature is in use. Optional and off by default; not part of Apply all.
+
+Where it shows
+• Privacy & Clutter tab. Only on Windows 11 when the service is installed (it exists from Windows 11 24H2; Manual by default on 24H2, Automatic on 25H2 and later). Hidden on Windows 10 and when the service is absent.
+
+What it changes
+• Stops the WSAIFabricSvc service now, through the Windows Service Control Manager.
+• Sets its start type to Manual (start= demand), so it does not start by itself. It is never set to Disabled: Disabled has been reported to cause missing taskbar or tray icons.
+• The original start type, including delayed auto-start, is saved first.
+
+Good to know
+• Recall, Click to Do, semantic search and similar AI features may stop working while the service is stopped.
+• Windows may start the service again, and an update may reset its start type. If Verify shows it running or Automatic again, tick this card and Apply again.
+• Verify checks that the start type is Manual and reports how many WorkloadsSessionHost.exe processes are running and how much memory they use.
+
+How to undo it
+• Tick this card and click Revert selected…. The original start type (and delayed auto-start) is put back, and the service is started again if it was Automatic.
+";
+
+const UNIFIEDMEMORY: &str = "\
+“Memory for graphics and AI acceleration” is a hidden Windows 11 setting (internal name IntelligentCarveout) seen only in Insider Experimental build 29648.1000 (August 2026), on unified-memory PCs with an NPU. It lets Windows reserve extra unified memory for graphics and AI, and reserved memory is not available to other apps.
+
+What this card does
+• Detection only. It reports whether this Windows build ships the unified-memory Settings handler (SettingsHandlers_UnifiedMemory.dll).
+• Microsoft has not documented where the setting is stored, so the app does not read or change its value. Nothing is written, so there is nothing to undo.
+
+Where it shows
+• Privacy & Clutter tab. Only on Windows 11 when that Settings handler is present. Apply, Verify and Revert only write the report to the log.
+";

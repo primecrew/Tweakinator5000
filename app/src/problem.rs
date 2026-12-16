@@ -116,6 +116,8 @@ impl Cat {
             Cat::BlackTaskbar => "Solid black taskbar",
             Cat::MenuDelay => "Menu show delay",
             Cat::LastActiveClick => "Taskbar last active click",
+            Cat::AiHost => "Windows AI Components Host",
+            Cat::UnifiedMemory => "Memory for graphics and AI acceleration",
             Cat::Copilot => "Copilot",
             Cat::Spotlight => "Spotlight",
             Cat::StartSearch => "Start search",

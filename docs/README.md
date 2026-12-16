@@ -24,3 +24,7 @@ A small Help link on each tweak card opens the matching topic.
 ## New cards in v2.1.0
 
 Version 2.1.0 adds four cards: **Turn off the advertising ID** (on by default), and the opt-in **Solid black taskbar**, **Faster menus** and **Taskbar click opens last active window**. They are described in the [root README](../README.md) and the [CHANGELOG](../CHANGELOG.md) (2.1.0), each has an in-app Help topic, and the kit scripts are listed in the [PowerShell kit](../scripts/README.md).
+
+## Unreleased: two Windows 11 cards
+
+The next build adds two opt-in cards on the **Privacy & Clutter** tab: **Stop the Windows AI Components Host preloading AI models** (stops `WSAIFabricSvc` and sets it to Manual, never Disabled; shown only when the service is installed) and **Memory for graphics and AI acceleration (detect only)** (reports whether the unified-memory Settings handler is present and changes nothing). See the [root README](../README.md) and the Unreleased section of the [CHANGELOG](../CHANGELOG.md).

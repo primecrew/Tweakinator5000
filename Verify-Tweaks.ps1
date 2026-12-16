@@ -51,6 +51,24 @@ if ((Get-TweakState).ContainsKey("BIN|$($script:AccentKey)|$($script:AccentPalet
     else { Add-Result 'BlackTaskbar' $palItem 'FAIL' 'entries 4-6 are not black (Windows or a Settings color change reset them; re-run scripts\Set-BlackTaskbar.ps1)' }
 }
 
+# Windows AI Components Host (only when the service is installed) and the unified-memory Settings handler (detection only)
+$ai = Get-ServiceStartInfo -Name 'WSAIFabricSvc'
+if ($ai) {
+    $st = [int]$ai.Start
+    $svcNow = Get-Service -Name 'WSAIFabricSvc' -ErrorAction SilentlyContinue
+    $status = if ($svcNow) { "$($svcNow.Status)" } else { 'unknown' }
+    if ($st -eq 3) { Add-Result 'AiHost' 'Service WSAIFabricSvc' 'PASS' "start type = Manual, status $status" }
+    elseif ($st -eq 4) { Add-Result 'AiHost' 'Service WSAIFabricSvc' 'PASS' "start type = Disabled (set outside this kit), status $status" }
+    else { Add-Result 'AiHost' 'Service WSAIFabricSvc' 'FAIL' "start type = $st (not Manual), status $status; run scripts\Set-AiComponentsHostManual.ps1" }
+    $procs = @(Get-Process -Name 'WorkloadsSessionHost' -ErrorAction SilentlyContinue)
+    $mb = 0; if ($procs.Count -gt 0) { $mb = [math]::Round((($procs | Measure-Object -Property WorkingSet64 -Sum).Sum) / 1MB) }
+    if ($procs.Count -eq 0) { Add-Result 'AiHost' 'WorkloadsSessionHost.exe' 'PASS' '0 processes' }
+    else { Add-Result 'AiHost' 'WorkloadsSessionHost.exe' 'WARN' "$($procs.Count) process(es), $mb MB working set (still running or started again)" }
+}
+$um = $null
+foreach ($d in 'System32', 'SysWOW64') { $p = Join-Path $env:SystemRoot "$d\SettingsHandlers_UnifiedMemory.dll"; if (-not $um -and (Test-Path -LiteralPath $p)) { $um = $p } }
+if ($um) { Add-Result 'UnifiedMemory' $um 'INFO' 'unified-memory Settings handler present; where the setting is stored is not documented, so its value is not read (detection only)' }
+
 # Services
 foreach ($svc in Get-TweakServiceManifest) {
     $i = Get-ServiceStartInfo -Name $svc.Name

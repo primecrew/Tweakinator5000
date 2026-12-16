@@ -1110,3 +1110,222 @@ pub fn open_url(url: &str) -> bool {
     };
     (r as isize) > 32
 }
+
+// ---------------- Service Control Manager (native) ----------------
+// Used by the Windows AI Components Host tweak. No PowerShell, no sc.exe.
+
+pub const AI_HOST_SERVICE: &str = "WSAIFabricSvc";
+pub const AI_HOST_PROCESS: &str = "WorkloadsSessionHost.exe";
+
+/// Start type and delayed-auto flag of a service, read through the SCM.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SvcConfig {
+    /// 2 = Automatic, 3 = Manual, 4 = Disabled (0/1 = boot/system drivers).
+    pub start: u32,
+    pub delayed: bool,
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+struct ScHandle(windows_sys::Win32::System::Services::SC_HANDLE);
+impl Drop for ScHandle {
+    fn drop(&mut self) {
+        unsafe { windows_sys::Win32::System::Services::CloseServiceHandle(self.0) };
+    }
+}
+
+fn open_service(name: &str, access: u32) -> Result<(ScHandle, ScHandle), String> {
+    use windows_sys::Win32::System::Services::*;
+    unsafe {
+        let scm = OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT);
+        if scm.is_null() {
+            return Err(format!("OpenSCManager: {}", std::io::Error::last_os_error()));
+        }
+        let scm = ScHandle(scm);
+        let svc = OpenServiceW(scm.0, wide(name).as_ptr(), access);
+        if svc.is_null() {
+            return Err(format!("OpenService {name}: {}", std::io::Error::last_os_error()));
+        }
+        Ok((scm, ScHandle(svc)))
+    }
+}
+
+/// True when the service is registered with the SCM.
+pub fn svc_exists(name: &str) -> bool {
+    use windows_sys::Win32::System::Services::SERVICE_QUERY_CONFIG;
+    open_service(name, SERVICE_QUERY_CONFIG).is_ok()
+}
+
+pub fn svc_config(name: &str) -> Result<SvcConfig, String> {
+    use windows_sys::Win32::System::Services::*;
+    let (_scm, svc) = open_service(name, SERVICE_QUERY_CONFIG)?;
+    unsafe {
+        let mut need = 0u32;
+        QueryServiceConfigW(svc.0, std::ptr::null_mut(), 0, &mut need);
+        let mut buf = vec![0u64; (need as usize).div_ceil(8).max(1)];
+        if QueryServiceConfigW(svc.0, buf.as_mut_ptr() as *mut QUERY_SERVICE_CONFIGW, (buf.len() * 8) as u32, &mut need) == 0 {
+            return Err(format!("QueryServiceConfig {name}: {}", std::io::Error::last_os_error()));
+        }
+        let cfg = &*(buf.as_ptr() as *const QUERY_SERVICE_CONFIGW);
+        let start = cfg.dwStartType;
+        let mut delayed = false;
+        if start == SERVICE_AUTO_START {
+            let mut d = SERVICE_DELAYED_AUTO_START_INFO { fDelayedAutostart: 0 };
+            let mut n = 0u32;
+            if QueryServiceConfig2W(svc.0, SERVICE_CONFIG_DELAYED_AUTO_START_INFO, &mut d as *mut _ as *mut u8, std::mem::size_of::<SERVICE_DELAYED_AUTO_START_INFO>() as u32, &mut n) != 0 {
+                delayed = d.fDelayedAutostart != 0;
+            }
+        }
+        Ok(SvcConfig { start, delayed })
+    }
+}
+
+/// Current state of a service as text ("Running", "Stopped", ...).
+pub fn svc_state(name: &str) -> Result<String, String> {
+    use windows_sys::Win32::System::Services::*;
+    let (_scm, svc) = open_service(name, SERVICE_QUERY_STATUS)?;
+    unsafe {
+        let mut st: SERVICE_STATUS_PROCESS = std::mem::zeroed();
+        let mut n = 0u32;
+        if QueryServiceStatusEx(svc.0, SC_STATUS_PROCESS_INFO, &mut st as *mut _ as *mut u8, std::mem::size_of::<SERVICE_STATUS_PROCESS>() as u32, &mut n) == 0 {
+            return Err(format!("QueryServiceStatusEx {name}: {}", std::io::Error::last_os_error()));
+        }
+        Ok(match st.dwCurrentState {
+            1 => "Stopped",
+            2 => "Start pending",
+            3 => "Stop pending",
+            4 => "Running",
+            5 => "Continue pending",
+            6 => "Pause pending",
+            7 => "Paused",
+            _ => "Unknown",
+        }
+        .to_string())
+    }
+}
+
+/// Sets the start type (2 Automatic, 3 Manual, 4 Disabled) through the SCM and, for Automatic,
+/// the delayed-auto flag. Returns Err if the SCM refuses.
+pub fn svc_set_start(name: &str, start: u32, delayed: bool) -> Result<(), String> {
+    use windows_sys::Win32::System::Services::*;
+    let (_scm, svc) = open_service(name, SERVICE_CHANGE_CONFIG)?;
+    unsafe {
+        if ChangeServiceConfigW(svc.0, SERVICE_NO_CHANGE, start, SERVICE_NO_CHANGE, std::ptr::null(), std::ptr::null(), std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null(), std::ptr::null()) == 0 {
+            return Err(format!("ChangeServiceConfig {name}: {}", std::io::Error::last_os_error()));
+        }
+        if start == SERVICE_AUTO_START {
+            let d = SERVICE_DELAYED_AUTO_START_INFO { fDelayedAutostart: if delayed { 1 } else { 0 } };
+            if ChangeServiceConfig2W(svc.0, SERVICE_CONFIG_DELAYED_AUTO_START_INFO, &d as *const _ as *const core::ffi::c_void) == 0 {
+                return Err(format!("ChangeServiceConfig2 (delayed auto-start) {name}: {}", std::io::Error::last_os_error()));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Stops a running service and waits (up to ~15 s) until it is stopped. Ok(false) = it was not running.
+pub fn svc_stop(name: &str) -> Result<bool, String> {
+    use windows_sys::Win32::System::Services::*;
+    let (_scm, svc) = open_service(name, SERVICE_STOP | SERVICE_QUERY_STATUS)?;
+    unsafe {
+        let mut st: SERVICE_STATUS = std::mem::zeroed();
+        if ControlService(svc.0, SERVICE_CONTROL_STOP, &mut st) == 0 {
+            let e = std::io::Error::last_os_error();
+            if e.raw_os_error() == Some(1062) {
+                return Ok(false); // not active
+            }
+            return Err(format!("ControlService stop {name}: {e}"));
+        }
+        for _ in 0..60 {
+            if svc_state(name).as_deref() == Ok("Stopped") {
+                return Ok(true);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        Err(format!("{name} did not stop within 15 seconds"))
+    }
+}
+
+/// Starts a service (used by Revert when the original start type was Automatic).
+pub fn svc_start_now(name: &str) -> Result<(), String> {
+    use windows_sys::Win32::System::Services::*;
+    let (_scm, svc) = open_service(name, SERVICE_START)?;
+    unsafe {
+        if StartServiceW(svc.0, 0, std::ptr::null()) == 0 {
+            let e = std::io::Error::last_os_error();
+            if e.raw_os_error() == Some(1056) {
+                return Ok(()); // already running
+            }
+            return Err(format!("StartService {name}: {e}"));
+        }
+    }
+    Ok(())
+}
+
+/// (process count, total working set bytes, processes whose memory could not be read) for an exe name.
+pub fn process_stats(exe: &str) -> (usize, u64, usize) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::*;
+    use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION};
+    let (mut count, mut bytes, mut unreadable) = (0usize, 0u64, 0usize);
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap.is_null() || snap as isize == -1 {
+            return (0, 0, 0);
+        }
+        let mut pe: PROCESSENTRY32W = std::mem::zeroed();
+        pe.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut ok = Process32FirstW(snap, &mut pe);
+        while ok != 0 {
+            let len = pe.szExeFile.iter().position(|&c| c == 0).unwrap_or(pe.szExeFile.len());
+            let n = String::from_utf16_lossy(&pe.szExeFile[..len]);
+            if n.eq_ignore_ascii_case(exe) {
+                count += 1;
+                let mut h = OpenProcess(PROCESS_QUERY_INFORMATION, 0, pe.th32ProcessID);
+                if h.is_null() {
+                    h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pe.th32ProcessID);
+                }
+                let mut read = false;
+                if !h.is_null() {
+                    let mut pmc: PROCESS_MEMORY_COUNTERS = std::mem::zeroed();
+                    pmc.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+                    if GetProcessMemoryInfo(h, &mut pmc, pmc.cb) != 0 {
+                        bytes += pmc.WorkingSetSize as u64;
+                        read = true;
+                    }
+                    CloseHandle(h);
+                }
+                if !read {
+                    unreadable += 1;
+                }
+            }
+            ok = Process32NextW(snap, &mut pe);
+        }
+        CloseHandle(snap);
+    }
+    (count, bytes, unreadable)
+}
+
+/// The Windows AI Components Host service is installed.
+pub fn ai_host_present() -> bool {
+    is_windows_11() && svc_exists(AI_HOST_SERVICE)
+}
+
+/// Where the unified-memory Settings handler lives, if this build ships it.
+pub fn unified_memory_dll() -> Option<String> {
+    let root = expand_env(r"%SystemRoot%");
+    for dir in ["System32", "SysWOW64"] {
+        let p = format!(r"{root}\{dir}\SettingsHandlers_UnifiedMemory.dll");
+        if std::path::Path::new(&p).is_file() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+pub fn unified_memory_present() -> bool {
+    is_windows_11() && unified_memory_dll().is_some()
+}

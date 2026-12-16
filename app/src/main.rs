@@ -573,6 +573,8 @@ mod gui {
                 expert: self.prefs.expert,
                 home: sys::is_home_edition(),
                 recall: sys::recall_present(),
+                ai_host: sys::ai_host_present(),
+                unified_memory: sys::unified_memory_present(),
             }
         }
 
@@ -1436,6 +1438,8 @@ At line:1 char:1",
                     Cat::BlackTaskbar => "dark Windows mode, accent color on the taskbar, transparency off, black accent (changes your current accent color; Revert puts it back)".into(),
                     Cat::MenuDelay => "MenuShowDelay=200 (Windows default 400); sign out to see it".into(),
                     Cat::LastActiveClick => "LastActiveClick=1 (click a taskbar button to open that app's last active window)".into(),
+                    Cat::AiHost => "stop the WSAIFabricSvc service and set it to Manual (not Disabled); original start type saved; Recall, Click to Do and similar AI features may stop working".into(),
+                    Cat::UnifiedMemory => "detection only: reports whether the unified-memory Settings handler is present; nothing is changed".into(),
                     _ => String::new(),
                 };
                 let mut line = format!("• {}", c.title());
@@ -2250,6 +2254,23 @@ At line:1 char:1",
                                 ui.horizontal_wrapped(|ui| {
                                     ui.add_space(26.0);
                                     ui.add(egui::Label::new(RichText::new("24H2 Home/Pro ended updates on 13 October 2026. Pinning 24H2 does not invent security updates.").small().color(k.warn)).wrap());
+                                });
+                            }
+                            if c == Cat::AiHost {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.add_space(26.0);
+                                    ui.add(egui::Label::new(RichText::new("Stops the service and sets it to Manual, never Disabled. Recall, Click to Do, semantic search and similar AI features may stop working. Windows may start it again, and an update may reset it; Apply again if so.").small().color(k.warn)).wrap());
+                                });
+                            }
+                            if c == Cat::UnifiedMemory {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.add_space(26.0);
+                                    let dll = sys::unified_memory_dll();
+                                    let txt = match &dll {
+                                        Some(p) => format!("Detected: {p} is present. Detection only: where the setting is stored is not documented, so its value is not read and nothing is changed."),
+                                        None => "Not detected. Detection only; nothing is changed.".to_string(),
+                                    };
+                                    ui.add(egui::Label::new(RichText::new(txt).small().color(k.muted)).wrap());
                                 });
                             }
                             if c == Cat::BlackTaskbar {

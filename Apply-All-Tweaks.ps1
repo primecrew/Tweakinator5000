@@ -7,8 +7,8 @@
   No category switch given  => every default-on category runs (cleanup is included unless
     -SkipCleanup or -Unattended). Opt-in cards (Exclude drivers, Pause updates, End task,
     Snap flyout, Explorer Gallery, Zip folders, Solid black taskbar, Menu show delay, Last active
-    click) are not in that default set; run their own scripts in scripts\ (Set-BlackTaskbar.ps1,
-    Set-MenuShowDelay.ps1, Enable-TaskbarLastActiveClick.ps1).
+    click, Windows AI Components Host) are not in that default set; run their own scripts in scripts\ (Set-BlackTaskbar.ps1,
+    Set-MenuShowDelay.ps1, Enable-TaskbarLastActiveClick.ps1, Set-AiComponentsHostManual.ps1), or use -AiHost.
   Category switches include -Updates, -Notifications, -BlockWin11, -Copilot, -Spotlight,
     -StartSearch, -Scoobe, -GodMode, -PinWin11, -StartLeft, -TaskbarSearch, -ClassicMenu,
     -TaskView, -StartReco, -TaskbarCombine, -ExplorerThisPC, -AccountNags, -LocalAccount,
@@ -48,6 +48,8 @@ param(
     [switch]$LocalAccount,
     [switch]$Recall,
     [switch]$AdvertisingId,
+    [switch]$AiHost,                 # opt-in: stop the Windows AI Components Host and set it to Manual
+    [switch]$UnifiedMemoryDetect,  # read-only: report the unified-memory Settings handler
     [switch]$CleanSoftwareDistribution,
     [switch]$SkipCleanup,              # with "everything", skip the SoftwareDistribution cleanup
     [switch]$PolicyOnly,               # updates: policies only, keep services/tasks
@@ -78,7 +80,7 @@ $os = Get-OsSummary
 Write-TweakLog "OS: $($os.ProductName) | Edition $($os.EditionID) | $($os.DisplayVersion) | build $($os.Build)"
 Write-TweakLog 'SECURITY: Windows 10 is past end of support (Oct 14, 2025); blocking updates - including consumer ESU security patches (available through Oct 12, 2027) - leaves this PC exposed to unpatched vulnerabilities.' 'WARN'
 
-$picked = $Updates -or $Notifications -or $BlockWin11 -or $Copilot -or $Spotlight -or $StartSearch -or $Scoobe -or $GodMode -or $PinWin11 -or $StartLeft -or $TaskbarSearch -or $ClassicMenu -or $TaskView -or $StartReco -or $TaskbarCombine -or $ExplorerThisPC -or $AccountNags -or $LocalAccount -or $Recall -or $AdvertisingId -or $CleanSoftwareDistribution
+$picked = $Updates -or $Notifications -or $BlockWin11 -or $Copilot -or $Spotlight -or $StartSearch -or $Scoobe -or $GodMode -or $PinWin11 -or $StartLeft -or $TaskbarSearch -or $ClassicMenu -or $TaskView -or $StartReco -or $TaskbarCombine -or $ExplorerThisPC -or $AccountNags -or $LocalAccount -or $Recall -or $AdvertisingId -or $AiHost -or $UnifiedMemoryDetect -or $CleanSoftwareDistribution
 if (-not $picked) {
     $Updates = $Notifications = $BlockWin11 = $Copilot = $Spotlight = $StartSearch = $Scoobe = $GodMode = $PinWin11 = $StartLeft = $TaskbarSearch = $ClassicMenu = $TaskView = $StartReco = $TaskbarCombine = $ExplorerThisPC = $AccountNags = $LocalAccount = $Recall = $AdvertisingId = [switch]$true
     $CleanSoftwareDistribution = [switch](-not ($SkipCleanup -or $Unattended))
@@ -131,6 +133,8 @@ if ($AccountNags)   { Invoke-Child 'Disable-AccountNags.ps1' }
 if ($LocalAccount)  { Invoke-Child 'Set-LocalAccountOnly.ps1' }
 if ($Recall)        { Invoke-Child 'Disable-RecallClickToDo.ps1' }
 if ($AdvertisingId) { Invoke-Child 'Disable-AdvertisingId.ps1' }
+if ($AiHost)        { Invoke-Child 'Set-AiComponentsHostManual.ps1' }
+if ($UnifiedMemoryDetect) { Invoke-Child 'Get-UnifiedMemorySetting.ps1' }
 
 if ($RegisterReapplyTask) {
     $argLine = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`" -Unattended"

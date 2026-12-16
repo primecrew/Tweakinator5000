@@ -166,6 +166,18 @@ The four new cards are on the Start & Taskbar, Explorer & Desktop and Privacy & 
 
 ![Confirm apply listing the four new v2.1.0 tweaks](docs/screenshots/36-apply-confirm-new-tweaks.png)
 
+### Stop the Windows AI Components Host preloading AI models (optional)
+
+On some Windows 11 PCs the **Windows AI Components Host** service (`WSAIFabricSvc`) starts several `WorkloadsSessionHost.exe` processes that preload AI models and can hold several GB of RAM even when no AI feature is in use. This card stops the service and sets its start type to **Manual**, so it does not start by itself. It is **never set to Disabled** (Disabled has been reported to cause missing taskbar or tray icons).
+
+The card is on the **Privacy & Clutter** tab, is **off by default** and not part of Apply all. It is shown only on Windows 11 when the service is installed (the service exists from Windows 11 24H2; Manual by default on 24H2, Automatic on 25H2 and later). The app uses the Windows Service Control Manager directly, with no PowerShell. The original start type, including delayed auto-start, is saved, and Revert puts it back (and starts the service again if it was Automatic).
+
+**Warning:** Recall, Click to Do, semantic search and similar AI features may stop working while the service is stopped. Windows may start the service again, and an update may reset its start type. If Verify shows it running or Automatic again, tick the card and Apply again. Verify checks that the start type is Manual and reports how many `WorkloadsSessionHost.exe` processes are running and how much memory they use.
+
+### Memory for graphics and AI acceleration (detect only)
+
+"Memory for graphics and AI acceleration" is a hidden Windows 11 setting (internal name IntelligentCarveout) seen only in Insider Experimental build 29648.1000 (August 2026), on unified-memory PCs with an NPU. Microsoft has not documented where it is stored, so this card is **detection only** and changes nothing. It is on the **Privacy & Clutter** tab and is shown only on Windows 11 when the unified-memory Settings handler (`SettingsHandlers_UnifiedMemory.dll`) is present. Apply, Verify and Revert only write a report to the log: whether that file is present. The setting's current value is not read.
+
 ### Turn off Recall and Click to Do
 
 When Recall or Click to Do is present (typically a Copilot+ PC), this card turns off snapshot saving and Click to Do through the official WindowsAI policies. The card is hidden when those features are not present. A restart is needed to fully remove Recall.
@@ -365,6 +377,10 @@ Layer 2 – default; skipped with **policy only** / `-PolicyOnly`:
 **Menu show delay** (`scripts\Set-MenuShowDelay.ps1`, opt-in): `HKCU\Control Panel\Desktop\MenuShowDelay` (String) = `200`.
 
 **Taskbar last active click** (`scripts\Enable-TaskbarLastActiveClick.ps1`, opt-in): `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\LastActiveClick=1` (BestEffort; some Windows 11 builds ignore it).
+
+**Windows AI Components Host** (`scripts\Set-AiComponentsHostManual.ps1`, opt-in; `Apply-All-Tweaks.ps1 -AiHost`): stops the `WSAIFabricSvc` service and sets it to Manual, never Disabled. The original start type, including delayed auto-start, is saved in `state.json`; undo with `.\Revert-Tweaks.ps1 -AiHost`. Skipped when the service is not installed.
+
+**Memory for graphics and AI acceleration** (`scripts\Get-UnifiedMemorySetting.ps1`, read-only; `Apply-All-Tweaks.ps1 -UnifiedMemoryDetect`): reports whether `SettingsHandlers_UnifiedMemory.dll` is present. Changes nothing.
 
 **Windows 11 pin, Start, taskbar and Explorer** (as on the matching cards): pin the installed DisplayVersion; Start on the left; hide taskbar search; classic context menu; hide Task View; Start recommendations off; never combine taskbar buttons (Windows 10, and Windows 11 24H2+); File Explorer opens This PC with compact view and file extensions shown. Opt-in cards (End task, Snap flyout, hide Home/Gallery, zip folders, exclude drivers, pause updates, solid black taskbar, faster menus, taskbar last active click) are documented in in-app Help and have scripts under `scripts\`.
 

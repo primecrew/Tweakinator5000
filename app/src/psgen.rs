@@ -39,6 +39,8 @@ pub const KIT: &[(&str, &str)] = &[
     ("scripts/Set-BlackTaskbar.ps1", include_str!("../../scripts/Set-BlackTaskbar.ps1")),
     ("scripts/Set-MenuShowDelay.ps1", include_str!("../../scripts/Set-MenuShowDelay.ps1")),
     ("scripts/Enable-TaskbarLastActiveClick.ps1", include_str!("../../scripts/Enable-TaskbarLastActiveClick.ps1")),
+    ("scripts/Set-AiComponentsHostManual.ps1", include_str!("../../scripts/Set-AiComponentsHostManual.ps1")),
+    ("scripts/Get-UnifiedMemorySetting.ps1", include_str!("../../scripts/Get-UnifiedMemorySetting.ps1")),
     ("scripts/Clear-SoftwareDistribution.ps1", include_str!("../../scripts/Clear-SoftwareDistribution.ps1")),
     ("scripts/Set-UpdateWindow.ps1", include_str!("../../scripts/Set-UpdateWindow.ps1")),
     ("scripts/Remove-OneDrive.ps1", include_str!("../../scripts/Remove-OneDrive.ps1")),
@@ -175,6 +177,20 @@ Write-Host '[INFO] Restart Explorer or sign out if the taskbar does not turn bla
 "#);
             }
             Cat::MenuDelay => s.push_str("Write-Host '[INFO] Sign out and back in for the new menu delay to take effect.'\n"),
+            Cat::AiHost => {
+                s.push_str(r#"$n='WSAIFabricSvc'; $k="HKLM:\SYSTEM\CurrentControlSet\Services\$n"
+if(-not (Test-Path -LiteralPath $k)){ Write-Host "[SKIP] Service $n is not present on this PC" } else { $o=[int](Get-ItemProperty -LiteralPath $k).Start
+if($o -eq 4){ Write-Host "[SKIP] Service $n is Disabled already; left alone" } elseif($o -eq 3){ Write-Host "[SKIP] Service $n start type already Manual" } else { try { Set-Service -Name $n -StartupType Manual -ErrorAction Stop; Write-Host "[SET] Service $n start type: $o -> Manual" } catch { Write-Warning "Service \${n}: could not set Manual ($($_.Exception.Message))" } }
+try { $sv=Get-Service -Name $n -ErrorAction Stop; if($sv.Status -ne 'Stopped'){ Stop-Service -Name $n -Force -ErrorAction Stop; Write-Host "[SET] Service $n : stopped" } } catch { Write-Warning "Service \${n}: could not stop now ($($_.Exception.Message))" } }
+Write-Host '[INFO] Recall, Click to Do, semantic search and similar AI features may stop working. Windows may start the service again or an update may reset it.'
+"#);
+            }
+            Cat::UnifiedMemory => {
+                s.push_str(r#"$f=$null; foreach($d in 'System32','SysWOW64'){ $p=Join-Path $env:SystemRoot "$d\SettingsHandlers_UnifiedMemory.dll"; if(-not $f -and (Test-Path -LiteralPath $p)){ $f=$p } }
+if($f){ Write-Host "[INFO] $f is present (unified-memory Settings handler)." } else { Write-Host '[INFO] SettingsHandlers_UnifiedMemory.dll is not present.' }
+Write-Host '[INFO] Detection only: where the "Memory for graphics and AI acceleration" setting is stored is not documented; nothing is changed.'
+"#);
+            }
             Cat::GodMode => {
                 s.push_str(&format!(
                     "$clsid={};\n",

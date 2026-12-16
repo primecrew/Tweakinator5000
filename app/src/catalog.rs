@@ -38,6 +38,10 @@ pub enum Cat {
     MenuDelay,
     /// Taskbar button click opens the last active window of that app (LastActiveClick=1). Opt-in.
     LastActiveClick,
+    /// Stop the Windows AI Components Host (WSAIFabricSvc) preloading AI models: stop it and set it to Manual. Opt-in.
+    AiHost,
+    /// "Memory for graphics and AI acceleration" (IntelligentCarveout). Detection only: read-only report. Never changes anything.
+    UnifiedMemory,
     /// OneDrive removal wizard only. Deliberately NOT in Cat::ALL: Apply all / Revert all never touch OneDrive.
     OneDrive,
 }
@@ -81,6 +85,10 @@ pub struct ViewCtx {
     pub expert: bool,
     pub home: bool,
     pub recall: bool,
+    /// The Windows AI Components Host service (WSAIFabricSvc) exists on this PC.
+    pub ai_host: bool,
+    /// The unified-memory Settings handler (SettingsHandlers_UnifiedMemory.dll) exists on this PC.
+    pub unified_memory: bool,
 }
 
 impl ViewCtx {
@@ -90,7 +98,7 @@ impl ViewCtx {
 }
 
 impl Cat {
-    pub const ALL: [Cat; 30] = [
+    pub const ALL: [Cat; 32] = [
         Cat::Cleanup,
         Cat::Updates,
         Cat::Notifications,
@@ -121,6 +129,8 @@ impl Cat {
         Cat::BlackTaskbar,
         Cat::MenuDelay,
         Cat::LastActiveClick,
+        Cat::AiHost,
+        Cat::UnifiedMemory,
     ];
     /// Name used in state.json "Category" (matches the PowerShell kit).
     pub fn id(self) -> &'static str {
@@ -155,6 +165,8 @@ impl Cat {
             Cat::BlackTaskbar => "BlackTaskbar",
             Cat::MenuDelay => "MenuDelay",
             Cat::LastActiveClick => "LastActiveClick",
+            Cat::AiHost => "AiHost",
+            Cat::UnifiedMemory => "UnifiedMemory",
             Cat::OneDrive => "OneDrive",
         }
     }
@@ -190,6 +202,8 @@ impl Cat {
             Cat::BlackTaskbar => "Solid black taskbar (dark mode)",
             Cat::MenuDelay => "Faster menus (menu show delay)",
             Cat::LastActiveClick => "Taskbar click opens last active window",
+            Cat::AiHost => "Stop the Windows AI Components Host preloading AI models",
+            Cat::UnifiedMemory => "Memory for graphics and AI acceleration (detect only)",
             Cat::OneDrive => "OneDrive removal",
         }
     }
@@ -225,6 +239,8 @@ impl Cat {
             Cat::BlackTaskbar => "Solid black taskbar (dark mode, no transparency)",
             Cat::MenuDelay => "Faster menus: menu show delay 200 ms (Windows default 400)",
             Cat::LastActiveClick => "Taskbar button click opens that app's last active window",
+            Cat::AiHost => "Stop the Windows AI Components Host (WSAIFabricSvc) preloading AI models: stop it and set it to Manual",
+            Cat::UnifiedMemory => "Memory for graphics and AI acceleration (IntelligentCarveout): detect and report only, changes nothing",
             Cat::OneDrive => "OneDrive removal (wizard only)",
         }
     }
@@ -233,7 +249,7 @@ impl Cat {
             Cat::Updates | Cat::Notifications | Cat::BlockWin11 | Cat::PinWin11 | Cat::ExcludeDrivers | Cat::PauseUpdates => Tab::Updates,
             Cat::StartSearch | Cat::StartLeft | Cat::TaskbarSearch | Cat::ClassicMenu | Cat::TaskView | Cat::StartReco | Cat::TaskbarCombine | Cat::EndTask | Cat::SnapFlyout | Cat::BlackTaskbar | Cat::LastActiveClick => Tab::StartTaskbar,
             Cat::GodMode | Cat::ExplorerThisPC | Cat::ExplorerGallery | Cat::ZipFolders | Cat::MenuDelay => Tab::ExplorerDesktop,
-            Cat::Copilot | Cat::Spotlight | Cat::Scoobe | Cat::AccountNags | Cat::LocalAccount | Cat::Recall | Cat::AdvertisingId => Tab::PrivacyClutter,
+            Cat::Copilot | Cat::Spotlight | Cat::Scoobe | Cat::AccountNags | Cat::LocalAccount | Cat::Recall | Cat::AdvertisingId | Cat::AiHost | Cat::UnifiedMemory => Tab::PrivacyClutter,
             Cat::Cleanup => Tab::Cleanup,
             Cat::OneDrive => Tab::Tools,
         }
@@ -242,7 +258,7 @@ impl Cat {
     pub fn is_windows_11_only(self) -> bool {
         matches!(
             self,
-            Cat::PinWin11 | Cat::StartLeft | Cat::ClassicMenu | Cat::StartReco | Cat::EndTask | Cat::SnapFlyout | Cat::ExplorerGallery | Cat::AccountNags | Cat::Recall
+            Cat::PinWin11 | Cat::StartLeft | Cat::ClassicMenu | Cat::StartReco | Cat::EndTask | Cat::SnapFlyout | Cat::ExplorerGallery | Cat::AccountNags | Cat::Recall | Cat::AiHost | Cat::UnifiedMemory
         )
     }
     /// Officially Pro/Enterprise/Education; Home may ignore it.
@@ -279,7 +295,7 @@ impl Cat {
     pub fn default_on(self) -> bool {
         !matches!(
             self,
-            Cat::Cleanup | Cat::ExcludeDrivers | Cat::PauseUpdates | Cat::EndTask | Cat::SnapFlyout | Cat::ExplorerGallery | Cat::ZipFolders | Cat::BlackTaskbar | Cat::MenuDelay | Cat::LastActiveClick
+            Cat::Cleanup | Cat::ExcludeDrivers | Cat::PauseUpdates | Cat::EndTask | Cat::SnapFlyout | Cat::ExplorerGallery | Cat::ZipFolders | Cat::BlackTaskbar | Cat::MenuDelay | Cat::LastActiveClick | Cat::AiHost | Cat::UnifiedMemory
         )
     }
     /// True when this card should be shown for the running OS / mode.
@@ -300,6 +316,14 @@ impl Cat {
         if matches!(self, Cat::Recall) && !ctx.recall {
             return false;
         }
+        // Windows 11 24H2+ service; hidden when the service is not installed.
+        if matches!(self, Cat::AiHost) && (!ctx.is_windows_11() || !ctx.ai_host) {
+            return false;
+        }
+        // Hidden experimental feature; hidden unless its Settings handler is present.
+        if matches!(self, Cat::UnifiedMemory) && (!ctx.is_windows_11() || !ctx.unified_memory) {
+            return false;
+        }
         // Hard update kill is Expert-only on Windows 11 (high risk on a still-supported OS).
         if matches!(self, Cat::Updates) && ctx.is_windows_11() && !ctx.expert {
             return false;
@@ -316,7 +340,7 @@ impl Cat {
     /// True for tweaks that are a *state* (settings in place) which the launch check can read.
     /// The SoftwareDistribution cleanup is an action, and the OneDrive wizard has its own status, so neither gets a tag.
     pub fn has_state(self) -> bool {
-        !matches!(self, Cat::Cleanup | Cat::OneDrive)
+        !matches!(self, Cat::Cleanup | Cat::OneDrive | Cat::UnifiedMemory)
     }
 }
 
@@ -1095,7 +1119,7 @@ mod visibility_tests {
     use super::*;
 
     fn ctx(build: u32, expert: bool, home: bool, recall: bool) -> ViewCtx {
-        ViewCtx { build, expert, home, recall }
+        ViewCtx { build, expert, home, recall, ai_host: true, unified_memory: true }
     }
 
     #[test]

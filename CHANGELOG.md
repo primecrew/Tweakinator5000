@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+Two new Windows 11 cards on the Privacy & Clutter tab, both opt-in and not part of Apply all.
+
+### Stop the Windows AI Components Host preloading AI models
+
+- New card, shown only on Windows 11 when the service `WSAIFabricSvc` is installed (it exists from Windows 11 24H2).
+- Stops the service and sets its start type to **Manual** (start= demand), **never Disabled**, through the Windows Service Control Manager directly (no PowerShell). The original start type, including delayed auto-start, is saved first.
+- Warns that Recall, Click to Do, semantic search and similar AI features may stop working, and that Windows may start the service again or an update may reset its start type. Apply the card again if that happens.
+- Verify checks that the start type is Manual and reports the number of `WorkloadsSessionHost.exe` processes and their memory. Revert restores the original start type and starts the service again if it was Automatic. If the service is already Disabled, it is left alone.
+- Not tested on a real Windows 11 PC yet.
+
+### Memory for graphics and AI acceleration (detect only)
+
+- New card, shown only on Windows 11 when the unified-memory Settings handler (`SettingsHandlers_UnifiedMemory.dll`) is present.
+- Detection only: Microsoft has not documented where the hidden IntelligentCarveout setting is stored, so the app reports whether that handler is present and does not read or change the setting. Nothing is written.
+
+### Kit
+
+- New scripts `scripts\Set-AiComponentsHostManual.ps1` (saves the original start type; undo with `Revert-Tweaks.ps1 -AiHost`) and `scripts\Get-UnifiedMemorySetting.ps1` (read-only detection). `Apply-All-Tweaks.ps1` gains `-AiHost` and `-UnifiedMemoryDetect`; `Verify-Tweaks.ps1` reports both.
+
 ## 2.1.0 - 2026-12-14
 
 Four new tweaks (one on by default, three opt-in) plus kit fixes.
