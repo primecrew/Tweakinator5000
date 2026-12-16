@@ -6,12 +6,12 @@ Tweakinator 5000 is a small Windows 10 and Windows 11 utility from **PrimeCrew S
 
 ## Download
 
-Get the latest files from the **[Releases page](https://github.com/primecrew/Tweakinator5000/releases/latest)** (no GitHub account needed). The current release is **v2.1.0**.
+Get the latest files from the **[Releases page](https://github.com/primecrew/Tweakinator5000/releases/latest)** (no GitHub account needed). The current release is **v2.2.0**.
 
-- **Installer version (recommended)** — [Tweakinator5000-v2.1.0-setup.exe](https://github.com/primecrew/Tweakinator5000/releases/download/v2.1.0/Tweakinator5000-v2.1.0-setup.exe)  
+- **Installer version (recommended)** — [Tweakinator5000-v2.2.0-setup.exe](https://github.com/primecrew/Tweakinator5000/releases/download/v2.2.0/Tweakinator5000-v2.2.0-setup.exe)  
   A normal setup. It adds a Start menu entry under PrimeCrew Software and appears in Add/Remove Programs.
 
-- **Portable version (no install) — [Tweakinator5000-v2.1.0-win64.zip](https://github.com/primecrew/Tweakinator5000/releases/download/v2.1.0/Tweakinator5000-v2.1.0-win64.zip)**  
+- **Portable version (no install) — [Tweakinator5000-v2.2.0-win64.zip](https://github.com/primecrew/Tweakinator5000/releases/download/v2.2.0/Tweakinator5000-v2.2.0-win64.zip)**  
   Unzip anywhere, run `Tweakinator5000.exe`. Nothing gets installed, and you can run it from a USB stick.
 
 Each release also includes a `SHA256SUMS.txt` of the setup and the zip, which the in-app updater checks before installing an update.
@@ -27,7 +27,7 @@ The installer says plainly what it is about to do. A **new installation** shows 
 | New installation | Updating an existing installation |
 |---|---|
 | ![New installation page with an editable Install to path and Browse button](docs/screenshots/10-installer-new.png) | ![Updating existing installation banner with a read-only Installed in path](docs/screenshots/12-installer-update.png) |
-| ![Installation complete: Installed v2.1.0 to the chosen path](docs/screenshots/11-installer-new-finish.png) | ![Update complete: Updated to v2.1.0 in the existing path](docs/screenshots/14-installer-update-finish.png) |
+| ![Installation complete: Installed v2.2.0 to the chosen path](docs/screenshots/11-installer-new-finish.png) | ![Update complete: Updated to v2.2.0 in the existing path](docs/screenshots/14-installer-update-finish.png) |
 
 **Portable details:** unzip and run `Tweakinator5000.exe` from any folder (for example `C:\Apps\Tweakinator5000\` or a USB stick). An in-app update of an older portable copy downloads the new exe name, renames `PrimeCrewTweakinator5000.exe` to `.old`, and starts `Tweakinator5000.exe`.
 
@@ -168,6 +168,8 @@ The four new cards are on the Start & Taskbar, Explorer & Desktop and Privacy & 
 
 ### Stop the Windows AI Components Host preloading AI models (optional)
 
+![Privacy & Clutter tab, scrolled to the two v2.2.0 Windows 11 cards](docs/screenshots/41-tab-privacy-ai-cards.png)
+
 On some Windows 11 PCs the **Windows AI Components Host** service (`WSAIFabricSvc`) starts several `WorkloadsSessionHost.exe` processes that preload AI models and can hold several GB of RAM even when no AI feature is in use. This card stops the service and sets its start type to **Manual**, so it does not start by itself. It is **never set to Disabled** (Disabled has been reported to cause missing taskbar or tray icons).
 
 The card is on the **Privacy & Clutter** tab, is **off by default** and not part of Apply all. It is shown only on Windows 11 when the service is installed (the service exists from Windows 11 24H2; Manual by default on 24H2, Automatic on 25H2 and later). The app uses the Windows Service Control Manager directly, with no PowerShell. The original start type, including delayed auto-start, is saved, and Revert puts it back (and starts the service again if it was Automatic).
@@ -177,6 +179,14 @@ The card is on the **Privacy & Clutter** tab, is **off by default** and not part
 ### Memory for graphics and AI acceleration (detect only)
 
 "Memory for graphics and AI acceleration" is a hidden Windows 11 setting (internal name IntelligentCarveout) seen only in Insider Experimental build 29648.1000 (August 2026), on unified-memory PCs with an NPU. Microsoft has not documented where it is stored, so this card is **detection only** and changes nothing. It is on the **Privacy & Clutter** tab and is shown only on Windows 11 when the unified-memory Settings handler (`SettingsHandlers_UnifiedMemory.dll`) is present. Apply, Verify and Revert only write a report to the log: whether that file is present. The setting's current value is not read.
+
+Apply selected shows exactly what each of the two cards will do before anything changes:
+
+![Confirm apply listing the two new v2.2.0 Windows 11 cards](docs/screenshots/42-apply-confirm-ai-cards.png)
+
+![Help topic: Stop the Windows AI Components Host preloading AI models](docs/screenshots/43-help-ai-components-host.png)
+
+![Help topic: Memory for graphics and AI acceleration (detect only)](docs/screenshots/44-help-unified-memory.png)
 
 ### Turn off Recall and Click to Do
 
@@ -292,7 +302,7 @@ The Help window is resizable, with a topic list on the left and readable text on
 
 Circled question marks (a “?” inside a circle, not a “(?)” label) sit next to settings, actions and wizard steps. Hover for a short explanation; click to open that Help topic. They are shown in Beginner mode and, more quietly, in Expert mode.
 
-The About popup (**Help > About Tweakinator 5000…**) shows the app icon, the name, the version (2.1.0 in this release), “Published by PrimeCrew Software”, a clickable link to the GitHub project ([github.com/primecrew/Tweakinator5000](https://github.com/primecrew/Tweakinator5000)), a one-line description of this Windows 10 and Windows 11 toolkit, and “Free software licensed under the GNU General Public License v3 or later (GPL-3.0-or-later). Use at your own risk — read Help > Known limits.” See [License](#license). About is not listed under Options.
+The About popup (**Help > About Tweakinator 5000…**) shows the app icon, the name, the version (2.2.0 in this release), “Published by PrimeCrew Software”, a clickable link to the GitHub project ([github.com/primecrew/Tweakinator5000](https://github.com/primecrew/Tweakinator5000)), a one-line description of this Windows 10 and Windows 11 toolkit, and “Free software licensed under the GNU General Public License v3 or later (GPL-3.0-or-later). Use at your own risk — read Help > Known limits.” See [License](#license). About is not listed under Options.
 
 ![About Tweakinator 5000: version number, PrimeCrew Software, GitHub link, GPL-3.0-or-later](docs/screenshots/04-about-popup.png)
 
@@ -442,8 +452,8 @@ Output: `app/target/x86_64-pc-windows-gnullvm/release/Tweakinator5000.exe`.
 Release artifacts:
 
 ```
-Tweakinator5000-v2.1.0-setup.exe
-Tweakinator5000-v2.1.0-win64.zip
+Tweakinator5000-v2.2.0-setup.exe
+Tweakinator5000-v2.2.0-win64.zip
 SHA256SUMS.txt
   Tweakinator5000/Tweakinator5000.exe
   Tweakinator5000/README.md

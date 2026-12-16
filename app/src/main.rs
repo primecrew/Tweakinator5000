@@ -176,6 +176,10 @@ mod gui {
         HelpBlackTaskbar,
         HelpLastActive,
         HelpMenuDelay,
+        TabPrivacyAi,
+        ConfirmAi,
+        HelpAiHost,
+        HelpUnifiedMemory,
         Done,
     }
 
@@ -239,6 +243,7 @@ mod gui {
         bc_ack: bool,
         shot_bc_scroll: bool,
         shot_local_scroll: bool,
+        shot_ai_scroll: bool,
         /// Read-only "already applied?" check (runs in the background).
         check_rx: Option<Receiver<Vec<(Cat, ops::CatCheck)>>>,
         check_started: Option<Instant>,
@@ -358,6 +363,7 @@ mod gui {
                 bc_ack: false,
                 shot_bc_scroll: false,
                 shot_local_scroll: false,
+                shot_ai_scroll: false,
                 check_rx: None,
                 check_started: None,
                 check_launched: false,
@@ -1197,6 +1203,36 @@ At line:1 char:1",
                     self.confirm = None;
                     self.help_topic = topic;
                 }
+                ShotPhase::TabPrivacyAi => {
+                    self.tab = Tab::PrivacyClutter;
+                    self.help_open = false;
+                    self.about_open = false;
+                    self.confirm = None;
+                    self.summary = None;
+                    self.shot_ai_scroll = true;
+                }
+                ShotPhase::ConfirmAi => {
+                    self.tab = Tab::PrivacyClutter;
+                    self.help_open = false;
+                    self.about_open = false;
+                    self.shot_tip = false;
+                    self.summary = None;
+                    let new_cats = vec![Cat::AiHost, Cat::UnifiedMemory];
+                    if !matches!(&self.confirm, Some(Pending::Apply { cats, all: false, .. }) if *cats == new_cats) {
+                        self.preflight = sys::preflight();
+                        self.mismatch = self.preflight.mismatch.clone();
+                        self.admin = self.preflight.elevated;
+                        self.confirm = Some(Pending::Apply { cats: new_cats, all: false, skipped: vec![] });
+                    }
+                }
+                ShotPhase::HelpAiHost | ShotPhase::HelpUnifiedMemory => {
+                    self.tab = Tab::PrivacyClutter;
+                    self.help_open = true;
+                    self.about_open = false;
+                    self.shot_tip = false;
+                    self.confirm = None;
+                    self.help_topic = if shot.phase == ShotPhase::HelpAiHost { help::ID_AIHOST } else { help::ID_UNIFIEDMEMORY };
+                }
                 ShotPhase::Done => {}
             }
             let mut got = None;
@@ -1242,6 +1278,10 @@ At line:1 char:1",
                     ShotPhase::HelpBlackTaskbar => "38-help-black-taskbar.png",
                     ShotPhase::HelpLastActive => "39-help-last-active-click.png",
                     ShotPhase::HelpMenuDelay => "40-help-faster-menus.png",
+                    ShotPhase::TabPrivacyAi => "41-tab-privacy-ai-cards.png",
+                    ShotPhase::ConfirmAi => "42-apply-confirm-ai-cards.png",
+                    ShotPhase::HelpAiHost => "43-help-ai-components-host.png",
+                    ShotPhase::HelpUnifiedMemory => "44-help-unified-memory.png",
                     ShotPhase::Done => "done.png",
                 };
                 let path = shot.dir.join(name);
@@ -1288,7 +1328,11 @@ At line:1 char:1",
                     ShotPhase::HelpAdId => ShotPhase::HelpBlackTaskbar,
                     ShotPhase::HelpBlackTaskbar => ShotPhase::HelpLastActive,
                     ShotPhase::HelpLastActive => ShotPhase::HelpMenuDelay,
-                    ShotPhase::HelpMenuDelay | ShotPhase::Done => ShotPhase::Done,
+                    ShotPhase::HelpMenuDelay => ShotPhase::TabPrivacyAi,
+                    ShotPhase::TabPrivacyAi => ShotPhase::ConfirmAi,
+                    ShotPhase::ConfirmAi => ShotPhase::HelpAiHost,
+                    ShotPhase::HelpAiHost => ShotPhase::HelpUnifiedMemory,
+                    ShotPhase::HelpUnifiedMemory | ShotPhase::Done => ShotPhase::Done,
                 };
                 shot.frames = 0;
                 shot.waiting = false;
@@ -1301,10 +1345,10 @@ At line:1 char:1",
             shot.frames = shot.frames.saturating_add(1);
             let need = match shot.phase {
                 ShotPhase::TempScan => 40,
-                ShotPhase::TabStart | ShotPhase::TabExplorer | ShotPhase::TabPrivacy | ShotPhase::TabCleanup | ShotPhase::TabTools | ShotPhase::QuickFixConfirm | ShotPhase::DeskiconsCard | ShotPhase::DeskiconsRestore => 18,
-                ShotPhase::HelpDeskicons | ShotPhase::HelpLocalAccount | ShotPhase::HelpInstallLocal | ShotPhase::HelpAdId | ShotPhase::HelpBlackTaskbar | ShotPhase::HelpLastActive | ShotPhase::HelpMenuDelay => 28,
+                ShotPhase::TabStart | ShotPhase::TabExplorer | ShotPhase::TabPrivacy | ShotPhase::TabPrivacyAi | ShotPhase::TabCleanup | ShotPhase::TabTools | ShotPhase::QuickFixConfirm | ShotPhase::DeskiconsCard | ShotPhase::DeskiconsRestore => 18,
+                ShotPhase::HelpDeskicons | ShotPhase::HelpLocalAccount | ShotPhase::HelpInstallLocal | ShotPhase::HelpAdId | ShotPhase::HelpBlackTaskbar | ShotPhase::HelpLastActive | ShotPhase::HelpMenuDelay | ShotPhase::HelpAiHost | ShotPhase::HelpUnifiedMemory => 28,
                 ShotPhase::TabPrivacyLocal => 22,
-                ShotPhase::Preflight | ShotPhase::ApplyAll | ShotPhase::Summary | ShotPhase::TempConfirm | ShotPhase::TempDone | ShotPhase::ConfirmNew => 18,
+                ShotPhase::Preflight | ShotPhase::ApplyAll | ShotPhase::Summary | ShotPhase::TempConfirm | ShotPhase::TempDone | ShotPhase::ConfirmNew | ShotPhase::ConfirmAi => 18,
                 ShotPhase::TempAll | ShotPhase::TempBootConfirm | ShotPhase::TempBootPending | ShotPhase::BrowserScan | ShotPhase::BrowserConfirm | ShotPhase::BrowserDone => 24,
                 _ => 10,
             };
@@ -1896,7 +1940,7 @@ At line:1 char:1",
                 }
             };
             let k = theme::t();
-            let shot_scroll = self.shot.as_ref().map_or(false, |s| s.phase == ShotPhase::ConfirmNew);
+            let shot_scroll = self.shot.as_ref().map_or(false, |s| matches!(s.phase, ShotPhase::ConfirmNew | ShotPhase::ConfirmAi));
             let mut close = false;
             let mut go = false;
             egui::Window::new(title)
@@ -2302,6 +2346,10 @@ At line:1 char:1",
                                     ui.add_space(26.0);
                                     self.state_tag(ui, c);
                                 });
+                            }
+                            if c == Cat::AiHost && self.shot_ai_scroll {
+                                ui.scroll_to_cursor(Some(egui::Align::TOP));
+                                self.shot_ai_scroll = false;
                             }
                             if c == Cat::LocalAccount {
                                 let r = ui.scope(|ui| self.local_account_status(ui, expert)).response;

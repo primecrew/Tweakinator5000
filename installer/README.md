@@ -2,12 +2,12 @@
 
 The Windows x64 setup is built from `installer.nsi` by `scripts/build-release.sh` (NSIS 3, `makensis`). Version, company and file names come from that script, which reads the crate version in `app/Cargo.toml`. A release always ships both the setup and the portable zip, plus `SHA256SUMS.txt`.
 
-Current release names (v2.1.0):
+Current release names (v2.2.0):
 
-- `Tweakinator5000-v2.1.0-setup.exe`
-- `Tweakinator5000-v2.1.0-win64.zip`
+- `Tweakinator5000-v2.2.0-setup.exe`
+- `Tweakinator5000-v2.2.0-win64.zip`
 
-Identical copies are also attached under the pre-1.6.4 names (`PrimeCrewTweakinator5000-v2.1.0-setup.exe` and `-win64.zip`) so older in-app updaters can still find a `*-setup.exe` / `*-win64.zip` asset.
+Identical copies are also attached under the pre-1.6.4 names (`PrimeCrewTweakinator5000-v2.2.0-setup.exe` and `-win64.zip`) so older in-app updaters can still find a `*-setup.exe` / `*-win64.zip` asset.
 
 ## What a user sees
 

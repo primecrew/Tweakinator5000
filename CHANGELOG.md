@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.2.0 - 2026-12-16
 
 Two new Windows 11 cards on the Privacy & Clutter tab, both opt-in and not part of Apply all.
 
@@ -20,6 +20,10 @@ Two new Windows 11 cards on the Privacy & Clutter tab, both opt-in and not part 
 ### Kit
 
 - New scripts `scripts\Set-AiComponentsHostManual.ps1` (saves the original start type; undo with `Revert-Tweaks.ps1 -AiHost`) and `scripts\Get-UnifiedMemorySetting.ps1` (read-only detection). `Apply-All-Tweaks.ps1` gains `-AiHost` and `-UnifiedMemoryDetect`; `Verify-Tweaks.ps1` reports both.
+
+### Documentation
+
+- All documentation screenshots retaken for 2.2.0 (About, tabs, installer pages), with four new ones (41 to 44): the Privacy & Clutter tab scrolled to the two new cards, their confirm window, and their Help topics. The screenshot mode now shows the neutral sample path C:\ProgramData\Win10Tweaks for state and logs instead of a Linux temp path.
 
 ## 2.1.0 - 2026-12-14
 

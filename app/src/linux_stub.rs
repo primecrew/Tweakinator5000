@@ -78,7 +78,8 @@ pub mod ops {
     }
 
     pub fn root_dir() -> PathBuf {
-        std::env::temp_dir().join("Win10Tweaks")
+        // Neutral sample path in the preview, so documentation screenshots show no Linux path.
+        PathBuf::from(r"C:\ProgramData\Win10Tweaks")
     }
 
     impl Log {

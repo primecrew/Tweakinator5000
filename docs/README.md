@@ -2,7 +2,7 @@
 
 This folder is the GitHub-facing help for [Tweakinator 5000](https://github.com/primecrew/Tweakinator5000). The same topics also live in the app under **Help** (F1). Start there when you have the app open; use these pages when you are reading the repository or a release.
 
-Published by **PrimeCrew Software**. The current release is **v2.1.0**, licensed under **GPL-3.0-or-later**. See the [root README](../README.md), [CHANGELOG](../CHANGELOG.md), [LICENSE](../LICENSE) and [COPYRIGHT](../COPYRIGHT).
+Published by **PrimeCrew Software**. The current release is **v2.2.0**, licensed under **GPL-3.0-or-later**. See the [root README](../README.md), [CHANGELOG](../CHANGELOG.md), [LICENSE](../LICENSE) and [COPYRIGHT](../COPYRIGHT).
 
 ## Guides
 
@@ -25,6 +25,6 @@ A small Help link on each tweak card opens the matching topic.
 
 Version 2.1.0 adds four cards: **Turn off the advertising ID** (on by default), and the opt-in **Solid black taskbar**, **Faster menus** and **Taskbar click opens last active window**. They are described in the [root README](../README.md) and the [CHANGELOG](../CHANGELOG.md) (2.1.0), each has an in-app Help topic, and the kit scripts are listed in the [PowerShell kit](../scripts/README.md).
 
-## Unreleased: two Windows 11 cards
+## New cards in v2.2.0
 
-The next build adds two opt-in cards on the **Privacy & Clutter** tab: **Stop the Windows AI Components Host preloading AI models** (stops `WSAIFabricSvc` and sets it to Manual, never Disabled; shown only when the service is installed) and **Memory for graphics and AI acceleration (detect only)** (reports whether the unified-memory Settings handler is present and changes nothing). See the [root README](../README.md) and the Unreleased section of the [CHANGELOG](../CHANGELOG.md).
+Version 2.2.0 adds two opt-in cards on the **Privacy & Clutter** tab: **Stop the Windows AI Components Host preloading AI models** (stops `WSAIFabricSvc` and sets it to Manual, never Disabled; shown only when the service is installed) and **Memory for graphics and AI acceleration (detect only)** (reports whether the unified-memory Settings handler is present and changes nothing). See the [root README](../README.md) and the 2.2.0 section of the [CHANGELOG](../CHANGELOG.md).
