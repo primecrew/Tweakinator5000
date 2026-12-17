@@ -1,8 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [2.3.0] - 2026-12-17
 
-Two new opt-in cards on the Privacy & Clutter tab, not part of Apply all. The version is not bumped yet.
+Two new opt-in cards on the Privacy & Clutter tab, not part of Apply all.
 
 ### Turn off AI in Google Chrome
 
