@@ -14,7 +14,7 @@
   .\Revert-Tweaks.ps1 -Updates      # re-enable Windows Update only (e.g. to install ESU patches)
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
-param([switch]$Updates, [switch]$Notifications, [switch]$BlockWin11, [switch]$Copilot, [switch]$Spotlight, [switch]$StartSearch, [switch]$Scoobe, [switch]$GodMode, [switch]$AccountNags, [switch]$LocalAccount, [switch]$AdvertisingId, [switch]$BlackTaskbar, [switch]$MenuDelay, [switch]$LastActiveClick, [switch]$AiHost, [switch]$ReapplyTask)
+param([switch]$Updates, [switch]$Notifications, [switch]$BlockWin11, [switch]$Copilot, [switch]$Spotlight, [switch]$StartSearch, [switch]$Scoobe, [switch]$GodMode, [switch]$AccountNags, [switch]$LocalAccount, [switch]$AdvertisingId, [switch]$BlackTaskbar, [switch]$MenuDelay, [switch]$LastActiveClick, [switch]$AiHost, [switch]$ChromeAI, [switch]$AcroTray, [switch]$ReapplyTask)
 
 $here = Split-Path -Parent $PSCommandPath
 . (Join-Path $here 'scripts\TweakCommon.ps1')
@@ -32,9 +32,11 @@ if ($Copilot) { $cats += 'Copilot' }; if ($Spotlight) { $cats += 'Spotlight' }; 
 if ($AccountNags) { $cats += 'AccountNags' }; if ($LocalAccount) { $cats += 'LocalAccount' }
 if ($AdvertisingId) { $cats += 'AdvertisingId' }; if ($BlackTaskbar) { $cats += 'BlackTaskbar' }; if ($MenuDelay) { $cats += 'MenuDelay' }; if ($LastActiveClick) { $cats += 'LastActiveClick' }
 if ($AiHost) { $cats += 'AiHost' }
+if ($ChromeAI) { $cats += 'ChromeAI' }; if ($AcroTray) { $cats += 'AcroTray' }
 $all = ($cats.Count -eq 0 -and -not $ReapplyTask)
 if ($all) { $cats = @(Get-TweakManifest | ForEach-Object { $_.Category } | Select-Object -Unique); $ReapplyTask = [switch]$true }
 if ($all) { $cats += 'AiHost' }   # service tweak, not in the registry manifest
+if ($all) { $cats += 'AcroTray' } # startup entries + launch block, not in the registry manifest
 Write-TweakLog "Reverting: $($cats -join ', ')$(if ($ReapplyTask) { ', ReapplyTask' })"
 
 # Remove the re-apply task first so it can't re-apply mid-revert
@@ -124,6 +126,89 @@ if ($cats -contains 'AiHost') {
         }
         if (-not $WhatIfPreference -and [int](Get-ServiceStartInfo -Name $aiName).Start -eq $orig) { Remove-TweakStateEntry -Id $aiId }
     }
+}
+
+if ($cats -contains 'ChromeAI') {
+    Write-TweakLog '--- Turn off AI in Google Chrome: remove the policy key if it is empty ---'
+    foreach ($k in 'HKLM:\SOFTWARE\Policies\Google\Chrome', 'HKLM:\SOFTWARE\Policies\Google') {
+        if (-not (Test-Path -LiteralPath $k)) { continue }
+        $key = Get-Item -LiteralPath $k
+        if (@($key.GetValueNames()).Count -eq 0 -and @($key.GetSubKeyNames()).Count -eq 0) {
+            if ($PSCmdlet.ShouldProcess($k, 'Delete empty key')) {
+                try { Remove-Item -LiteralPath $k -ErrorAction Stop; Write-TweakLog "$k : empty -> deleted" 'SET' }
+                catch { Write-TweakLog "$k : empty, but could not be removed ($($_.Exception.Message))" 'WARN' }
+            } else { Write-TweakLog "$k : empty -> deleted" 'WHATIF' }
+        }
+    }
+}
+
+if ($cats -contains 'AcroTray') {
+    Write-TweakLog '--- Adobe Acrobat AcroTray: restore startup entries and remove the launch block ---'
+    $state = Get-TweakState
+    $runs = @($state.Keys | Where-Object { $_ -like 'RUN|*' -and $state[$_].Category -eq 'AcroTray' })
+    if ($runs.Count -eq 0) { Write-TweakLog 'No AcroTray Run entry was removed by this kit' 'SKIP' }
+    foreach ($id in $runs) {
+        $e = $state[$id]
+        $target = "$($e.Path)\$($e.Name)"
+        $cur = Get-RegValueInfo -Path $e.Path -Name $e.Name
+        if ($cur.Existed) { Write-TweakLog "$target exists again (now $(Format-RegInfo $cur)); left alone" 'SKIP'; if (-not $WhatIfPreference) { Remove-TweakStateEntry -Id $id }; continue }
+        if ($PSCmdlet.ShouldProcess($target, 'Restore startup entry')) {
+            try {
+                if (-not (Test-Path -LiteralPath $e.Path)) { New-Item -Path $e.Path -Force | Out-Null }
+                New-ItemProperty -LiteralPath $e.Path -Name $e.Name -PropertyType $e.ValueKind -Value $e.Value -Force -ErrorAction Stop | Out-Null
+                Write-TweakLog "$target : <absent> -> `"$($e.Value)`" ($($e.ValueKind)) [original restored]" 'SET'
+                Remove-TweakStateEntry -Id $id
+            } catch { Write-TweakLog "$target : restore failed ($($_.Exception.Message))" 'ERROR' }
+        } else { Write-TweakLog "$target : restored" 'WHATIF' }
+    }
+    $backupId = 'ACROTRAY|StartupShortcuts'
+    $state = Get-TweakState
+    if ($state.ContainsKey($backupId)) {
+        foreach ($f in @($state[$backupId].Files)) {
+            if (-not $f) { continue }
+            if (-not (Test-Path -LiteralPath $f.Backup)) { Write-TweakLog "Startup shortcut backup $($f.Backup) is missing; $($f.From) not restored" 'WARN' }
+            elseif (Test-Path -LiteralPath $f.From) { Write-TweakLog "$($f.From) exists again; backup kept at $($f.Backup)" 'SKIP' }
+            elseif ($PSCmdlet.ShouldProcess($f.From, 'Restore Startup shortcut')) {
+                try { Move-Item -LiteralPath $f.Backup -Destination $f.From -Force -ErrorAction Stop; Write-TweakLog "Startup shortcut $($f.From) : restored" 'SET' }
+                catch { Write-TweakLog "Startup shortcut $($f.From) : restore failed ($($_.Exception.Message))" 'ERROR' }
+            }
+        }
+        if (-not $WhatIfPreference) { Remove-TweakStateEntry -Id $backupId }
+    }
+    $ifeoKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\AcroTray.exe'
+    $ifeoId = 'IFEO|AcroTray.exe'
+    $blocker = Join-Path $env:SystemRoot 'System32\systray.exe'
+    $state = Get-TweakState
+    $dbg = Get-RegValueInfo -Path $ifeoKey -Name 'Debugger'
+    if ($state.ContainsKey($ifeoId)) {
+        $e = $state[$ifeoId]
+        if ($e.DebuggerExisted) {
+            if ($PSCmdlet.ShouldProcess("$ifeoKey\Debugger", 'Restore original')) {
+                try { New-ItemProperty -LiteralPath $ifeoKey -Name 'Debugger' -PropertyType $e.DebuggerKind -Value $e.Debugger -Force -ErrorAction Stop | Out-Null; Write-TweakLog "$ifeoKey\Debugger : restored original" 'SET'; Remove-TweakStateEntry -Id $ifeoId }
+                catch { Write-TweakLog "$ifeoKey\Debugger : restore failed ($($_.Exception.Message))" 'ERROR' }
+            }
+        } else {
+            if ($dbg.Existed) {
+                if ($PSCmdlet.ShouldProcess("$ifeoKey\Debugger", 'Remove')) {
+                    try { Remove-ItemProperty -LiteralPath $ifeoKey -Name 'Debugger' -Force -ErrorAction Stop; Write-TweakLog "$ifeoKey\Debugger : removed (was not set before)" 'SET' }
+                    catch { Write-TweakLog "$ifeoKey\Debugger : could not be removed ($($_.Exception.Message))" 'ERROR' }
+                }
+            }
+            if (-not $e.KeyExisted -and (Test-Path -LiteralPath $ifeoKey)) {
+                $key = Get-Item -LiteralPath $ifeoKey
+                if (@($key.GetValueNames()).Count -eq 0 -and @($key.GetSubKeyNames()).Count -eq 0 -and -not $WhatIfPreference) {
+                    try { Remove-Item -LiteralPath $ifeoKey -ErrorAction Stop; Write-TweakLog "$ifeoKey : empty -> deleted (created by this kit)" 'SET' } catch { }
+                }
+            }
+            if (-not $WhatIfPreference) { Remove-TweakStateEntry -Id $ifeoId }
+        }
+    } elseif ($dbg.Existed -and ([string]$dbg.Value).Trim('"') -ieq $blocker) {
+        if ($PSCmdlet.ShouldProcess("$ifeoKey\Debugger", 'Remove')) {
+            Remove-ItemProperty -LiteralPath $ifeoKey -Name 'Debugger' -Force -ErrorAction SilentlyContinue
+            Write-TweakLog "$ifeoKey\Debugger : removed [no recorded original; it was this kit's block]" 'SET'
+        }
+    } else { Write-TweakLog "$ifeoKey\Debugger not set by this kit; left alone" 'SKIP' }
+    Write-TweakLog 'AcroTray starts again at the next sign-in (or when Acrobat starts it).' 'INFO'
 }
 
 if ($cats -contains 'BlackTaskbar') {

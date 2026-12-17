@@ -27,4 +27,6 @@ Version 2.1.0 adds four cards: **Turn off the advertising ID** (on by default), 
 
 ## New cards in v2.2.0
 
+Unreleased (next build): two opt-in cards on the **Privacy & Clutter** tab. **Turn off AI in Google Chrome** writes 18 Chrome policies under `HKLM\SOFTWARE\Policies\Google\Chrome` (shown only when Chrome is installed; Chrome then shows "Managed by your organization"). **Stop Adobe Acrobat's AcroTray tray helper** ends `AcroTray.exe`, removes its Run and Startup-folder entries, and blocks relaunches with an Image File Execution Options redirect to `systray.exe`, without renaming or deleting `AcroTray.exe` (shown only when Acrobat or Acrobat Reader is installed). Both have Verify, Revert and Help topics.
+
 Version 2.2.0 adds two opt-in cards on the **Privacy & Clutter** tab: **Stop the Windows AI Components Host preloading AI models** (stops `WSAIFabricSvc` and sets it to Manual, never Disabled; shown only when the service is installed) and **Memory for graphics and AI acceleration (detect only)** (reports whether the unified-memory Settings handler is present and changes nothing). See the [root README](../README.md) and the 2.2.0 section of the [CHANGELOG](../CHANGELOG.md).

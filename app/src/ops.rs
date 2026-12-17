@@ -1583,6 +1583,395 @@ fn unified_memory_report(log: &mut Log, ctx: ViewCtx) {
     log.w(Lvl::Info, "[UnifiedMemory] Microsoft has not documented where the \"Memory for graphics and AI acceleration\" setting is stored, so its current value is not read and nothing is changed. Detection only.");
 }
 
+// ---------------- Turn off AI in Google Chrome ----------------
+// 18 Chrome policies under HKLM\SOFTWARE\Policies\Google\Chrome (catalog REG, Cat::ChromeAI). Originals are saved
+// by set_reg like every registry tweak. Revert restores them and removes the Chrome policy key (and Policies\Google)
+// only when it ends up empty.
+
+const CHROME_POL_KEY: &str = crate::catalog::CHROME_POL;
+const GOOGLE_POL_KEY: &str = r"HKLM:\SOFTWARE\Policies\Google";
+
+fn key_is_empty(key: &str) -> bool {
+    sys::key_exists(key) && sys::reg_enum_raw(key).is_empty() && sys::reg_subkeys(key).is_empty()
+}
+
+fn apply_chrome_ai(log: &mut Log) {
+    if !sys::chrome_installed() && !load_state().keys().any(|k| k.starts_with(&format!("REG|{CHROME_POL_KEY}|"))) {
+        log.w(Lvl::Skip, "Google Chrome is not installed on this PC; nothing changed");
+        return;
+    }
+    apply_reg(log, Cat::ChromeAI);
+    log.w(Lvl::Info, "Chrome shows \"Managed by your organization\" in its menu while these policies are set; Revert removes that. Restart Chrome if it is open.");
+    log.w(Lvl::Info, "Check the result in Chrome at chrome://policy.");
+}
+
+fn revert_chrome_ai(log: &mut Log) {
+    for it in REG.iter().filter(|i| i.cat == Cat::ChromeAI) {
+        revert_reg_item(log, it);
+    }
+    for key in [CHROME_POL_KEY, GOOGLE_POL_KEY] {
+        if key_is_empty(key) {
+            match sys::reg_delete_key(key) {
+                Ok(()) => log.w(Lvl::Set, format!("{key} : empty -> deleted")),
+                Err(e) => log.w(Lvl::Warn, format!("{key} : empty, but could not be removed ({e})")),
+            }
+        }
+    }
+}
+
+fn verify_chrome_ai(log: &mut Log, ctx: ViewCtx) {
+    if !Cat::ChromeAI.is_visible(ctx) {
+        return;
+    }
+    log.w(Lvl::Info, "[ChromeAI] Chrome lists these policies at chrome://policy (reload policies there, or restart Chrome).");
+}
+
+// ---------------- Stop Adobe Acrobat's AcroTray (Acrobat Assistant) ----------------
+// 1. Ends running AcroTray.exe processes.
+// 2. Saves and removes every Run value (HKLM, WOW6432Node, HKCU) whose data starts AcroTray.exe, plus Startup-folder
+//    shortcuts to AcroTray.exe (moved to a backup folder under C:\ProgramData\Win10Tweaks).
+// 3. Blocks every launch of AcroTray.exe with an Image File Execution Options "Debugger" that points at the Windows
+//    stub systray.exe, which does nothing and exits. This also stops relaunches by the Adobe right-click menu
+//    handlers, Acrobat itself or an Adobe update that puts the Run entry back. AcroTray.exe itself is not renamed,
+//    deleted or modified, so Windows Installer has no missing file to repair.
+// Nothing else of Adobe is changed: Acrobat, its updater service and tasks keep working.
+
+const ACRO_EXE: &str = "AcroTray.exe";
+const ACRO_BACKUP_ID: &str = "ACROTRAY|StartupShortcuts";
+
+fn acro_ifeo_key() -> &'static str {
+    r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\AcroTray.exe"
+}
+
+fn acro_blocker() -> String {
+    format!(r"{}\System32\systray.exe", sys::expand_env("%SystemRoot%"))
+}
+
+fn acro_backup_dir() -> PathBuf {
+    root_dir().join("AcroTray-StartupBackup")
+}
+
+/// Debugger currently set on the AcroTray IFEO key, if any.
+fn acro_ifeo_debugger() -> Option<String> {
+    match sys::reg_get(acro_ifeo_key(), "Debugger") {
+        Cur::S(s) => Some(s),
+        Cur::Absent => None,
+        other => Some(other.show()),
+    }
+}
+
+fn acro_block_in_place() -> bool {
+    acro_ifeo_debugger().is_some_and(|d| d.trim_matches('"').eq_ignore_ascii_case(&acro_blocker()))
+}
+
+fn acro_recorded() -> bool {
+    let ifeo = format!("IFEO|{ACRO_EXE}");
+    load_state().iter().any(|(k, e)| *k == ifeo || *k == ACRO_BACKUP_ID || (k.starts_with("RUN|") && e["Category"].as_str() == Some("AcroTray")))
+}
+
+/// Run values that start AcroTray.exe: (key, value name, kind, text).
+fn acro_run_entries() -> Vec<(String, String, String, String)> {
+    let mut out = vec![];
+    for key in sys::ACRO_RUN_KEYS {
+        for v in sys::reg_enum_raw(key) {
+            let text = sys::raw_text(&v);
+            if !v.name.is_empty() && text.to_ascii_lowercase().contains("acrotray.exe") {
+                out.push((key.to_string(), v.name.clone(), v.kind.clone(), text));
+            }
+        }
+    }
+    out
+}
+
+fn acro_startup_dirs() -> Vec<PathBuf> {
+    let mut v = vec![];
+    if let Ok(pd) = std::env::var("ProgramData") {
+        v.push(PathBuf::from(pd).join(r"Microsoft\Windows\Start Menu\Programs\StartUp"));
+    }
+    if let Some(prof) = sys::session_profile_dir() {
+        v.push(prof.join(r"AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup"));
+    }
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        let p = PathBuf::from(appdata).join(r"Microsoft\Windows\Start Menu\Programs\Startup");
+        if !v.contains(&p) {
+            v.push(p);
+        }
+    }
+    v
+}
+
+/// Startup-folder shortcuts (.lnk) whose target text mentions AcroTray.exe.
+fn acro_startup_links() -> Vec<PathBuf> {
+    let mut out = vec![];
+    for dir in acro_startup_dirs() {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let p = e.path();
+            if !p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")) {
+                continue;
+            }
+            let Ok(bytes) = std::fs::read(&p) else { continue };
+            let ansi = String::from_utf8_lossy(&bytes).to_ascii_lowercase();
+            let wide: Vec<u8> = bytes.chunks_exact(2).map(|c| if c[1] == 0 { c[0] } else { b'?' }).collect();
+            let utf16 = String::from_utf8_lossy(&wide).to_ascii_lowercase();
+            if ansi.contains("acrotray.exe") || utf16.contains("acrotray.exe") {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
+/// Scheduled tasks (task files) that mention AcroTray.exe. Reported only; the IFEO block covers them.
+fn acro_tasks_mentioning() -> Vec<String> {
+    fn walk(dir: &Path, out: &mut Vec<String>, depth: usize) {
+        if depth > 6 {
+            return;
+        }
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(&p, out, depth + 1);
+            } else if let Ok(bytes) = std::fs::read(&p) {
+                let wide: Vec<u8> = bytes.chunks_exact(2).map(|c| if c[1] == 0 { c[0] } else { b'?' }).collect();
+                let text = format!("{} {}", String::from_utf8_lossy(&bytes), String::from_utf8_lossy(&wide)).to_ascii_lowercase();
+                if text.contains("acrotray.exe") {
+                    out.push(p.strip_prefix(dir_root()).map(|r| format!(r"\{}", r.display())).unwrap_or_else(|_| p.display().to_string()));
+                }
+            }
+        }
+    }
+    fn dir_root() -> PathBuf {
+        PathBuf::from(sys::expand_env(r"%SystemRoot%")).join(r"System32\Tasks")
+    }
+    let mut out = vec![];
+    walk(&dir_root(), &mut out, 0);
+    out
+}
+
+fn apply_acrotray(log: &mut Log) {
+    if !sys::acrobat_installed() && !acro_recorded() {
+        log.w(Lvl::Skip, "Adobe Acrobat / Acrobat Reader is not installed on this PC; nothing changed");
+        return;
+    }
+    // 1. Running processes
+    let (n, _, _) = sys::process_stats(ACRO_EXE);
+    if n > 0 {
+        let _ = sys::run("taskkill.exe", &["/F", "/IM", ACRO_EXE]);
+        let (left, _, _) = sys::process_stats(ACRO_EXE);
+        if left == 0 {
+            log.w(Lvl::Set, format!("{ACRO_EXE} : {n} running -> ended"));
+        } else {
+            log.w(Lvl::Warn, format!("{ACRO_EXE} : {left} process(es) still running (could not be ended)"));
+        }
+    } else {
+        log.w(Lvl::Skip, format!("{ACRO_EXE} was not running"));
+    }
+    // 2a. Run entries
+    let runs = acro_run_entries();
+    if runs.is_empty() {
+        log.w(Lvl::Skip, "No Run entry starts AcroTray.exe");
+    }
+    for (key, name, kind, text) in runs {
+        let target = format!("{key}\\{name}");
+        let raw = sys::reg_enum_raw(&key).into_iter().find(|v| v.name == name);
+        record_once(
+            &format!("RUN|{key}|{name}"),
+            obj(json!({"Category": "AcroTray", "Kind": "RunEntry", "Path": key, "Name": name, "ValueKind": kind,
+                       "Value": text, "Hex": raw.as_ref().map(|v| hex_encode(&v.bytes))})),
+        );
+        match sys::reg_delete_value(&key, &name) {
+            Ok(()) => log.w(Lvl::Set, format!("{target} : \"{text}\" ({kind}) -> <absent> (startup entry removed; original saved)")),
+            Err(e) => log.error(Cat::AcroTray, &target, "couldn't remove", &e),
+        }
+    }
+    // 2b. Startup-folder shortcuts
+    let links = acro_startup_links();
+    if !links.is_empty() {
+        let backup = acro_backup_dir();
+        let _ = std::fs::create_dir_all(&backup);
+        let mut saved: Vec<Value> = load_state().get(ACRO_BACKUP_ID).and_then(|e| e["Files"].as_array().cloned()).unwrap_or_default();
+        for p in links {
+            let file = p.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+            let mut dest = backup.join(&file);
+            let mut i = 1;
+            while dest.exists() {
+                dest = backup.join(format!("{i}-{file}"));
+                i += 1;
+            }
+            match std::fs::rename(&p, &dest).or_else(|_| std::fs::copy(&p, &dest).and_then(|_| std::fs::remove_file(&p))) {
+                Ok(()) => {
+                    log.w(Lvl::Set, format!("Startup shortcut {} : moved to {} (backup)", p.display(), dest.display()));
+                    saved.push(json!({"From": p.display().to_string(), "Backup": dest.display().to_string()}));
+                }
+                Err(e) => log.error(Cat::AcroTray, &p.display().to_string(), "couldn't move the Startup shortcut", &e),
+            }
+        }
+        let mut st = load_state();
+        st.insert(ACRO_BACKUP_ID.into(), json!({"Category": "AcroTray", "Kind": "StartupShortcuts", "Files": saved, "RecordedAt": chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string()}));
+        save_state(&st);
+    }
+    // 3. IFEO block
+    let key = acro_ifeo_key();
+    let blocker = acro_blocker();
+    if !Path::new(&blocker).is_file() {
+        log.w(Lvl::Warn, format!("{blocker} was not found; the launch block is still written, but check it on this PC"));
+    }
+    if acro_block_in_place() {
+        log.w(Lvl::Skip, format!("{key}\\Debugger already = {blocker}"));
+    } else {
+        let existed = sys::key_exists(key);
+        let prev = sys::reg_enum_raw(key).into_iter().find(|v| v.name.eq_ignore_ascii_case("Debugger"));
+        record_once(
+            &format!("IFEO|{ACRO_EXE}"),
+            obj(json!({"Category": "AcroTray", "Kind": "IfeoDebugger", "Path": key, "KeyExisted": existed,
+                       "DebuggerExisted": prev.is_some(), "DebuggerKind": prev.as_ref().map(|v| v.kind.clone()),
+                       "Debugger": prev.as_ref().map(sys::raw_text), "Hex": prev.as_ref().map(|v| hex_encode(&v.bytes))})),
+        );
+        let before = acro_ifeo_debugger().map(|d| format!("\"{d}\"")).unwrap_or_else(|| "<absent>".into());
+        match sys::reg_set_string(key, "Debugger", &blocker) {
+            Ok(()) => log.w(Lvl::Set, format!("{key}\\Debugger : {before} -> \"{blocker}\" (AcroTray.exe launches are redirected to the do-nothing stub)")),
+            Err(e) => log.error(Cat::AcroTray, &format!("{key}\\Debugger"), "couldn't write", &e),
+        }
+    }
+    let tasks = acro_tasks_mentioning();
+    if !tasks.is_empty() {
+        log.w(Lvl::Info, format!("Scheduled task(s) mentioning AcroTray.exe: {}. They are left alone; the launch block stops AcroTray.exe if a task starts it.", tasks.join(", ")));
+    }
+    log.w(Lvl::Info, "Adobe Acrobat itself, its updater and its services are not changed. Features that use the AcroTray helper (some PDF conversion / tray actions) may not work while it is blocked.");
+}
+
+fn revert_acrotray(log: &mut Log) {
+    let st = load_state();
+    // Run entries
+    let mut any = false;
+    for (id, e) in st.iter().filter(|(k, e)| k.starts_with("RUN|") && e["Category"].as_str() == Some("AcroTray")) {
+        any = true;
+        let (key, name) = (e["Path"].as_str().unwrap_or(""), e["Name"].as_str().unwrap_or(""));
+        let target = format!("{key}\\{name}");
+        let kind = e["ValueKind"].as_str().unwrap_or("String");
+        let cur = sys::reg_get(key, name);
+        if cur != Cur::Absent {
+            log.w(Lvl::Skip, format!("{target} exists again (now {}); left alone", cur.show()));
+            forget(id);
+            continue;
+        }
+        let r = match e["Hex"].as_str().and_then(hex_decode) {
+            Some(bytes) => sys::reg_set_raw(key, name, kind, &bytes),
+            None => sys::reg_set_string(key, name, e["Value"].as_str().unwrap_or("")),
+        };
+        match r {
+            Ok(()) => {
+                log.w(Lvl::Set, format!("{target} : <absent> -> \"{}\" ({kind}) [original restored]", e["Value"].as_str().unwrap_or("")));
+                forget(id);
+            }
+            Err(x) => log.error(Cat::AcroTray, &target, "couldn't restore", &x),
+        }
+    }
+    if !any {
+        log.w(Lvl::Skip, "No AcroTray Run entry was removed by this app");
+    }
+    // Startup shortcuts
+    if let Some(e) = st.get(ACRO_BACKUP_ID) {
+        for f in e["Files"].as_array().cloned().unwrap_or_default() {
+            let (from, backup) = (f["From"].as_str().unwrap_or("").to_string(), f["Backup"].as_str().unwrap_or("").to_string());
+            if !Path::new(&backup).is_file() {
+                log.w(Lvl::Warn, format!("Startup shortcut backup {backup} is missing; {from} not restored"));
+            } else if Path::new(&from).exists() {
+                log.w(Lvl::Skip, format!("{from} exists again; backup kept at {backup}"));
+            } else {
+                match std::fs::rename(&backup, &from).or_else(|_| std::fs::copy(&backup, &from).and_then(|_| std::fs::remove_file(&backup))) {
+                    Ok(()) => log.w(Lvl::Set, format!("Startup shortcut {from} : restored")),
+                    Err(x) => log.error(Cat::AcroTray, &from, "couldn't restore the Startup shortcut", &x),
+                }
+            }
+        }
+        forget(ACRO_BACKUP_ID);
+        let _ = std::fs::remove_dir(acro_backup_dir());
+    }
+    // IFEO block
+    let key = acro_ifeo_key();
+    let id = format!("IFEO|{ACRO_EXE}");
+    match st.get(&id) {
+        Some(e) => {
+            if e["DebuggerExisted"].as_bool() == Some(true) {
+                let kind = e["DebuggerKind"].as_str().unwrap_or("String");
+                let r = match e["Hex"].as_str().and_then(hex_decode) {
+                    Some(b) => sys::reg_set_raw(key, "Debugger", kind, &b),
+                    None => sys::reg_set_string(key, "Debugger", e["Debugger"].as_str().unwrap_or("")),
+                };
+                match r {
+                    Ok(()) => log.w(Lvl::Set, format!("{key}\\Debugger : restored original")),
+                    Err(x) => log.error(Cat::AcroTray, key, "couldn't restore", &x),
+                }
+            } else {
+                if acro_ifeo_debugger().is_some() {
+                    match sys::reg_delete_value(key, "Debugger") {
+                        Ok(()) => log.w(Lvl::Set, format!("{key}\\Debugger : removed (was not set before)")),
+                        Err(x) => log.error(Cat::AcroTray, key, "couldn't remove", &x),
+                    }
+                }
+                if e["KeyExisted"].as_bool() != Some(true) && key_is_empty(key) {
+                    match sys::reg_delete_key(key) {
+                        Ok(()) => log.w(Lvl::Set, format!("{key} : empty -> deleted (created by this app)")),
+                        Err(x) => log.w(Lvl::Warn, format!("{key} : empty, but could not be removed ({x})")),
+                    }
+                }
+            }
+            forget(&id);
+        }
+        None => {
+            if acro_block_in_place() {
+                match sys::reg_delete_value(key, "Debugger") {
+                    Ok(()) => log.w(Lvl::Set, format!("{key}\\Debugger : removed [no recorded original; it was this app's block]")),
+                    Err(x) => log.error(Cat::AcroTray, key, "couldn't remove", &x),
+                }
+                if key_is_empty(key) {
+                    let _ = sys::reg_delete_key(key);
+                }
+            } else {
+                log.w(Lvl::Skip, format!("{key}\\Debugger not set by this app; left alone"));
+            }
+        }
+    }
+    log.w(Lvl::Info, "AcroTray starts again at the next sign-in (or when Acrobat starts it).");
+}
+
+fn verify_acrotray(log: &mut Log, ctx: ViewCtx) {
+    if !Cat::AcroTray.is_visible(ctx) {
+        return;
+    }
+    let runs = acro_run_entries();
+    if runs.is_empty() {
+        log.w(Lvl::Pass, "[AcroTray] No Run entry starts AcroTray.exe");
+    } else {
+        for (k, n, _, t) in runs {
+            log.w(Lvl::Fail, format!("[AcroTray] {k}\\{n} starts AcroTray.exe (\"{t}\")"));
+        }
+    }
+    let links = acro_startup_links();
+    if links.is_empty() {
+        log.w(Lvl::Pass, "[AcroTray] No Startup-folder shortcut starts AcroTray.exe");
+    } else {
+        for p in links {
+            log.w(Lvl::Fail, format!("[AcroTray] Startup shortcut {} starts AcroTray.exe", p.display()));
+        }
+    }
+    let dbg = acro_ifeo_debugger();
+    if acro_block_in_place() {
+        log.w(Lvl::Pass, format!("[AcroTray] {}\\Debugger = {} (launches blocked)", acro_ifeo_key(), acro_blocker()));
+    } else {
+        log.w(Lvl::Fail, format!("[AcroTray] {}\\Debugger is {} (launch block not in place)", acro_ifeo_key(), dbg.map(|d| format!("\"{d}\"")).unwrap_or_else(|| "<absent>".into())));
+    }
+    let (n, _, _) = sys::process_stats(ACRO_EXE);
+    if n == 0 {
+        log.w(Lvl::Pass, "[AcroTray] AcroTray.exe is not running");
+    } else {
+        log.w(Lvl::Fail, format!("[AcroTray] AcroTray.exe is running ({n} process(es)); Apply this card again to end it"));
+    }
+}
+
 fn maybe_restart_explorer(log: &mut Log, cats: &[Cat], o: Opts) {
     if !o.restart_explorer {
         return;
@@ -1656,7 +2045,9 @@ pub fn apply(log: &mut Log, cats: &[Cat], o: Opts) {
             }
             Cat::BlackTaskbar => apply_black_taskbar(log),
             Cat::AiHost => apply_ai_host(log),
-            Cat::UnifiedMemory => unified_memory_report(log, ViewCtx { build: sys::os_build(), expert: true, home: sys::is_home_edition(), recall: sys::recall_present(), ai_host: sys::ai_host_present(), unified_memory: sys::unified_memory_present() }),
+            Cat::ChromeAI => apply_chrome_ai(log),
+            Cat::AcroTray => apply_acrotray(log),
+            Cat::UnifiedMemory => unified_memory_report(log, ViewCtx { build: sys::os_build(), expert: true, home: sys::is_home_edition(), recall: sys::recall_present(), ai_host: sys::ai_host_present(), unified_memory: sys::unified_memory_present(), chrome: sys::chrome_installed(), acrobat: sys::acrobat_installed() || acro_recorded() }),
             Cat::MenuDelay => {
                 apply_reg(log, c);
                 log.w(Lvl::Info, "Sign out and back in for the new menu delay to take effect.");
@@ -2133,6 +2524,8 @@ pub fn verify(log: &mut Log, ctx: ViewCtx) {
     }
     verify_ai_host(log, ctx);
     unified_memory_report(log, ctx);
+    verify_chrome_ai(log, ctx);
+    verify_acrotray(log, ctx);
     let [p, f, w] = log.counts;
     log.w(Lvl::Info, format!("PASS {p}  FAIL {f}  WARN {w}"));
     log.done(format!("Verify: PASS {p} FAIL {f} WARN {w}"));
@@ -2236,6 +2629,27 @@ pub fn check_states(admin: bool, ctx: ViewCtx) -> Vec<(Cat, CatCheck)> {
             t(&mut tallies, Cat::ZipFolders).pass();
         } else {
             t(&mut tallies, Cat::ZipFolders).fail("per-user zip-folder override");
+        }
+    }
+    if Cat::AcroTray.is_visible(ctx) {
+        let a = t(&mut tallies, Cat::AcroTray);
+        if acro_block_in_place() {
+            a.pass();
+        } else {
+            a.fail("AcroTray.exe launch block is not in place");
+        }
+        if acro_run_entries().is_empty() {
+            a.pass();
+        } else {
+            a.fail("a Run entry starts AcroTray.exe");
+        }
+        if !acro_startup_links().is_empty() {
+            a.fail("a Startup-folder shortcut starts AcroTray.exe");
+        }
+        if sys::process_stats(ACRO_EXE).0 == 0 {
+            a.weak();
+        } else {
+            a.fail("AcroTray.exe is running");
         }
     }
     if Cat::AiHost.is_visible(ctx) {
@@ -2450,7 +2864,7 @@ pub fn revert(log: &mut Log, cats: &[Cat]) {
         }
         forget("MODE|Updates");
     }
-    for it in REG.iter().filter(|i| cats.contains(&i.cat)) {
+    for it in REG.iter().filter(|i| cats.contains(&i.cat) && i.cat != Cat::ChromeAI) {
         revert_reg_item(log, it);
     }
     if cats.contains(&Cat::Copilot) {
@@ -2482,7 +2896,13 @@ pub fn revert(log: &mut Log, cats: &[Cat]) {
         revert_ai_host(log);
     }
     if cats.contains(&Cat::UnifiedMemory) {
-        unified_memory_report(log, ViewCtx { build: sys::os_build(), expert: true, home: sys::is_home_edition(), recall: sys::recall_present(), ai_host: sys::ai_host_present(), unified_memory: sys::unified_memory_present() });
+        unified_memory_report(log, ViewCtx { build: sys::os_build(), expert: true, home: sys::is_home_edition(), recall: sys::recall_present(), ai_host: sys::ai_host_present(), unified_memory: sys::unified_memory_present(), chrome: sys::chrome_installed(), acrobat: sys::acrobat_installed() || acro_recorded() });
+    }
+    if cats.contains(&Cat::ChromeAI) {
+        revert_chrome_ai(log);
+    }
+    if cats.contains(&Cat::AcroTray) {
+        revert_acrotray(log);
     }
     if cats.contains(&Cat::PinWin11) {
         // TargetReleaseVersionInfo is not in REG; revert the recorded value.
@@ -2573,7 +2993,7 @@ mod check_tests {
         let state = state_path();
         let log_dir = root_dir().join("Logs");
         let before = (state.exists(), std::fs::read_dir(&log_dir).map(|d| d.count()).unwrap_or(0));
-        let ctx = ViewCtx { build: sys::os_build(), expert: true, home: sys::is_home_edition(), recall: true, ai_host: true, unified_memory: true };
+        let ctx = ViewCtx { build: sys::os_build(), expert: true, home: sys::is_home_edition(), recall: true, ai_host: true, unified_memory: true, chrome: true, acrobat: true };
         let res = check_states(false, ctx);
         let after = (state.exists(), std::fs::read_dir(&log_dir).map(|d| d.count()).unwrap_or(0));
         assert_eq!(before, after, "the check must not create state.json or log files");

@@ -65,6 +65,39 @@ if ($ai) {
     if ($procs.Count -eq 0) { Add-Result 'AiHost' 'WorkloadsSessionHost.exe' 'PASS' '0 processes' }
     else { Add-Result 'AiHost' 'WorkloadsSessionHost.exe' 'WARN' "$($procs.Count) process(es), $mb MB working set (still running or started again)" }
 }
+# Turn off AI in Google Chrome (only when Chrome is installed or the policies were set by this kit)
+$chromeKey = 'HKLM:\SOFTWARE\Policies\Google\Chrome'
+$chromeThere = $false
+foreach ($d in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA)) { if ($d -and (Test-Path -LiteralPath (Join-Path $d 'Google\Chrome\Application\chrome.exe'))) { $chromeThere = $true } }
+if ((Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe') -or (Test-Path -LiteralPath $chromeKey)) { $chromeThere = $true }
+if ($chromeThere) { Add-Result 'ChromeAI' 'chrome://policy' 'INFO' 'Chrome lists the policies below at chrome://policy (restart Chrome or reload policies there)' }
+
+# Stop Adobe Acrobat's AcroTray (only when Acrobat / Reader is installed or this kit recorded AcroTray changes)
+$acroThere = $false
+foreach ($k in 'HKLM:\SOFTWARE\Adobe\Adobe Acrobat', 'HKLM:\SOFTWARE\WOW6432Node\Adobe\Adobe Acrobat', 'HKLM:\SOFTWARE\Adobe\Acrobat Reader', 'HKLM:\SOFTWARE\WOW6432Node\Adobe\Acrobat Reader') { if (Test-Path -LiteralPath $k) { $acroThere = $true } }
+$stA = Get-TweakState
+if ($stA.ContainsKey('IFEO|AcroTray.exe') -or $stA.ContainsKey('ACROTRAY|StartupShortcuts') -or @($stA.Keys | Where-Object { $_ -like 'RUN|*' -and $stA[$_].Category -eq 'AcroTray' }).Count -gt 0) { $acroThere = $true }
+$acroRuns = @()
+foreach ($k in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run') {
+    if (-not (Test-Path -LiteralPath $k)) { continue }
+    $key = Get-Item -LiteralPath $k
+    foreach ($n in $key.GetValueNames()) {
+        if ($n -and ([string]$key.GetValue($n, $null, 'DoNotExpandEnvironmentNames')).ToLowerInvariant().Contains('acrotray.exe')) { $acroRuns += "$k\$n"; $acroThere = $true }
+    }
+}
+if ($acroThere) {
+    if ($acroRuns.Count -eq 0) { Add-Result 'AcroTray' 'Run entries' 'PASS' 'no Run entry starts AcroTray.exe' }
+    else { foreach ($r in $acroRuns) { Add-Result 'AcroTray' $r 'FAIL' 'starts AcroTray.exe' } }
+    $ifeoKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\AcroTray.exe'
+    $blocker = Join-Path $env:SystemRoot 'System32\systray.exe'
+    $dbg = Get-RegValueInfo -Path $ifeoKey -Name 'Debugger'
+    if ($dbg.Existed -and ([string]$dbg.Value).Trim('"') -ieq $blocker) { Add-Result 'AcroTray' "$ifeoKey\Debugger" 'PASS' "= $blocker (launches blocked)" }
+    else { Add-Result 'AcroTray' "$ifeoKey\Debugger" 'FAIL' ("launch block not in place (now " + (Format-RegInfo $dbg) + ")") }
+    $ap = @(Get-Process -Name 'AcroTray' -ErrorAction SilentlyContinue)
+    if ($ap.Count -eq 0) { Add-Result 'AcroTray' 'AcroTray.exe' 'PASS' 'not running' }
+    else { Add-Result 'AcroTray' 'AcroTray.exe' 'FAIL' "$($ap.Count) process(es) running" }
+}
+
 $um = $null
 foreach ($d in 'System32', 'SysWOW64') { $p = Join-Path $env:SystemRoot "$d\SettingsHandlers_UnifiedMemory.dll"; if (-not $um -and (Test-Path -LiteralPath $p)) { $um = $p } }
 if ($um) { Add-Result 'UnifiedMemory' $um 'INFO' 'unified-memory Settings handler present; where the setting is stored is not documented, so its value is not read (detection only)' }

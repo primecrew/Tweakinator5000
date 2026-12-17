@@ -42,6 +42,10 @@ pub enum Cat {
     AiHost,
     /// "Memory for graphics and AI acceleration" (IntelligentCarveout). Detection only: read-only report. Never changes anything.
     UnifiedMemory,
+    /// Turn off Google Chrome's AI features with Chrome's own policies (HKLM\SOFTWARE\Policies\Google\Chrome). Opt-in.
+    ChromeAI,
+    /// Stop Adobe Acrobat's AcroTray (Acrobat Assistant) tray helper: end it, remove its Run entries, block relaunches. Opt-in.
+    AcroTray,
     /// OneDrive removal wizard only. Deliberately NOT in Cat::ALL: Apply all / Revert all never touch OneDrive.
     OneDrive,
 }
@@ -89,6 +93,10 @@ pub struct ViewCtx {
     pub ai_host: bool,
     /// The unified-memory Settings handler (SettingsHandlers_UnifiedMemory.dll) exists on this PC.
     pub unified_memory: bool,
+    /// Google Chrome is installed on this PC.
+    pub chrome: bool,
+    /// Adobe Acrobat / Acrobat Reader (or its AcroTray helper) is installed on this PC.
+    pub acrobat: bool,
 }
 
 impl ViewCtx {
@@ -98,7 +106,7 @@ impl ViewCtx {
 }
 
 impl Cat {
-    pub const ALL: [Cat; 32] = [
+    pub const ALL: [Cat; 34] = [
         Cat::Cleanup,
         Cat::Updates,
         Cat::Notifications,
@@ -131,6 +139,8 @@ impl Cat {
         Cat::LastActiveClick,
         Cat::AiHost,
         Cat::UnifiedMemory,
+        Cat::ChromeAI,
+        Cat::AcroTray,
     ];
     /// Name used in state.json "Category" (matches the PowerShell kit).
     pub fn id(self) -> &'static str {
@@ -167,6 +177,8 @@ impl Cat {
             Cat::LastActiveClick => "LastActiveClick",
             Cat::AiHost => "AiHost",
             Cat::UnifiedMemory => "UnifiedMemory",
+            Cat::ChromeAI => "ChromeAI",
+            Cat::AcroTray => "AcroTray",
             Cat::OneDrive => "OneDrive",
         }
     }
@@ -204,6 +216,8 @@ impl Cat {
             Cat::LastActiveClick => "Taskbar click opens last active window",
             Cat::AiHost => "Stop the Windows AI Components Host preloading AI models",
             Cat::UnifiedMemory => "Memory for graphics and AI acceleration (detect only)",
+            Cat::ChromeAI => "Turn off AI in Google Chrome",
+            Cat::AcroTray => "Stop Adobe Acrobat's AcroTray tray helper",
             Cat::OneDrive => "OneDrive removal",
         }
     }
@@ -241,6 +255,8 @@ impl Cat {
             Cat::LastActiveClick => "Taskbar button click opens that app's last active window",
             Cat::AiHost => "Stop the Windows AI Components Host (WSAIFabricSvc) preloading AI models: stop it and set it to Manual",
             Cat::UnifiedMemory => "Memory for graphics and AI acceleration (IntelligentCarveout): detect and report only, changes nothing",
+            Cat::ChromeAI => "Turn off AI in Google Chrome (AI Mode, Gemini, on-device model, Help me write and other AI features)",
+            Cat::AcroTray => "Stop Adobe Acrobat's AcroTray (Acrobat Assistant) tray helper and keep it from coming back",
             Cat::OneDrive => "OneDrive removal (wizard only)",
         }
     }
@@ -249,7 +265,7 @@ impl Cat {
             Cat::Updates | Cat::Notifications | Cat::BlockWin11 | Cat::PinWin11 | Cat::ExcludeDrivers | Cat::PauseUpdates => Tab::Updates,
             Cat::StartSearch | Cat::StartLeft | Cat::TaskbarSearch | Cat::ClassicMenu | Cat::TaskView | Cat::StartReco | Cat::TaskbarCombine | Cat::EndTask | Cat::SnapFlyout | Cat::BlackTaskbar | Cat::LastActiveClick => Tab::StartTaskbar,
             Cat::GodMode | Cat::ExplorerThisPC | Cat::ExplorerGallery | Cat::ZipFolders | Cat::MenuDelay => Tab::ExplorerDesktop,
-            Cat::Copilot | Cat::Spotlight | Cat::Scoobe | Cat::AccountNags | Cat::LocalAccount | Cat::Recall | Cat::AdvertisingId | Cat::AiHost | Cat::UnifiedMemory => Tab::PrivacyClutter,
+            Cat::Copilot | Cat::Spotlight | Cat::Scoobe | Cat::AccountNags | Cat::LocalAccount | Cat::Recall | Cat::AdvertisingId | Cat::AiHost | Cat::UnifiedMemory | Cat::ChromeAI | Cat::AcroTray => Tab::PrivacyClutter,
             Cat::Cleanup => Tab::Cleanup,
             Cat::OneDrive => Tab::Tools,
         }
@@ -295,7 +311,7 @@ impl Cat {
     pub fn default_on(self) -> bool {
         !matches!(
             self,
-            Cat::Cleanup | Cat::ExcludeDrivers | Cat::PauseUpdates | Cat::EndTask | Cat::SnapFlyout | Cat::ExplorerGallery | Cat::ZipFolders | Cat::BlackTaskbar | Cat::MenuDelay | Cat::LastActiveClick | Cat::AiHost | Cat::UnifiedMemory
+            Cat::Cleanup | Cat::ExcludeDrivers | Cat::PauseUpdates | Cat::EndTask | Cat::SnapFlyout | Cat::ExplorerGallery | Cat::ZipFolders | Cat::BlackTaskbar | Cat::MenuDelay | Cat::LastActiveClick | Cat::AiHost | Cat::UnifiedMemory | Cat::ChromeAI | Cat::AcroTray
         )
     }
     /// True when this card should be shown for the running OS / mode.
@@ -322,6 +338,13 @@ impl Cat {
         }
         // Hidden experimental feature; hidden unless its Settings handler is present.
         if matches!(self, Cat::UnifiedMemory) && (!ctx.is_windows_11() || !ctx.unified_memory) {
+            return false;
+        }
+        // Third-party programs: hidden when they are not installed.
+        if matches!(self, Cat::ChromeAI) && !ctx.chrome {
+            return false;
+        }
+        if matches!(self, Cat::AcroTray) && !ctx.acrobat {
             return false;
         }
         // Hard update kill is Expert-only on Windows 11 (high risk on a still-supported OS).
@@ -631,7 +654,30 @@ pub const REG: &[RegItem] = &[
     r!(OneDrive, OD_POL_CU, "DisablePersonalSync", Val::D(1), Core),
     r!(OneDrive, OD_POL_LM, "KFMBlockOptIn", Val::D(1), Core),
     r!(OneDrive, OD_POL_LM, "PreventNetworkTrafficPreUserSignIn", Val::D(1), Core),
+    // Turn off AI in Google Chrome (opt-in). Chrome's own policies; the off value differs per policy (1, 2 or 0).
+    // GenAILocalFoundationalModelSettings=1 also removes the downloaded on-device model.
+    r!(ChromeAI, CHROME_POL, "AIModeSettings", Val::D(1), Core),
+    r!(ChromeAI, CHROME_POL, "GeminiSettings", Val::D(1), Core),
+    r!(ChromeAI, CHROME_POL, "GeminiActOnWebSettings", Val::D(1), Core),
+    r!(ChromeAI, CHROME_POL, "GeminiSparkSettings", Val::D(1), Core),
+    r!(ChromeAI, CHROME_POL, "GeminiChromeFileUploadSettings", Val::D(1), Core),
+    r!(ChromeAI, CHROME_POL, "SearchContentSharingSettings", Val::D(1), Core),
+    r!(ChromeAI, CHROME_POL, "SmartTabSharingSettings", Val::D(1), Core),
+    r!(ChromeAI, CHROME_POL, "ThirdPartyAiChatSettings", Val::D(1), Core),
+    r!(ChromeAI, CHROME_POL, "ChromeSuggestionsSettings", Val::D(1), Core),
+    r!(ChromeAI, CHROME_POL, "GenAILocalFoundationalModelSettings", Val::D(1), Core),
+    r!(ChromeAI, CHROME_POL, "HelpMeWriteSettings", Val::D(2), Core),
+    r!(ChromeAI, CHROME_POL, "CreateThemesSettings", Val::D(2), Core),
+    r!(ChromeAI, CHROME_POL, "DevToolsGenAiSettings", Val::D(2), Core),
+    r!(ChromeAI, CHROME_POL, "AutofillGenAiSettings", Val::D(2), Core),
+    r!(ChromeAI, CHROME_POL, "AutomatedPasswordChangeSettings", Val::D(2), Core),
+    r!(ChromeAI, CHROME_POL, "VoiceTypingSettings", Val::D(2), Core),
+    r!(ChromeAI, CHROME_POL, "TryOnYouSettings", Val::D(2), Core),
+    r!(ChromeAI, CHROME_POL, "BuiltInAIAPIsEnabled", Val::D(0), Core),
 ];
+
+/// Google Chrome machine policies (Chrome reads HKLM\SOFTWARE\Policies\Google\Chrome).
+pub const CHROME_POL: &str = r"HKLM:\SOFTWARE\Policies\Google\Chrome";
 
 // ---------------- OneDrive wizard ----------------
 /// "Prevent the usage of OneDrive for file storage" (SkyDrive.admx): no sync, hidden from the Explorer nav pane, no file picker.
@@ -1119,7 +1165,7 @@ mod visibility_tests {
     use super::*;
 
     fn ctx(build: u32, expert: bool, home: bool, recall: bool) -> ViewCtx {
-        ViewCtx { build, expert, home, recall, ai_host: true, unified_memory: true }
+        ViewCtx { build, expert, home, recall, ai_host: true, unified_memory: true, chrome: true, acrobat: true }
     }
 
     #[test]
@@ -1287,5 +1333,29 @@ mod new_tweak_tests {
             assert_eq!(Cat::ALL.iter().filter(|x| **x == c).count(), 1);
             assert!(!c.is_windows_11_only());
         }
+    }
+}
+
+#[cfg(test)]
+mod chrome_acro_tests {
+    use super::*;
+
+    #[test]
+    fn chrome_ai_has_18_policies_with_the_documented_off_values() {
+        let items: Vec<&RegItem> = REG.iter().filter(|i| i.cat == Cat::ChromeAI).collect();
+        assert_eq!(items.len(), 18);
+        let count = |v: u32| items.iter().filter(|i| i.val == Val::D(v)).count();
+        assert_eq!((count(1), count(2), count(0)), (10, 7, 1));
+        assert!(items.iter().all(|i| i.path == CHROME_POL));
+        assert!(items.iter().any(|i| i.name == "BuiltInAIAPIsEnabled" && i.val == Val::D(0)));
+        assert!(items.iter().any(|i| i.name == "HelpMeWriteSettings" && i.val == Val::D(2)));
+        assert!(!Cat::ChromeAI.default_on() && !Cat::AcroTray.default_on());
+        let mut c = ViewCtx { build: 19045, expert: false, home: false, recall: false, ai_host: false, unified_memory: false, chrome: false, acrobat: false };
+        assert!(!Cat::ChromeAI.is_visible(c) && !Cat::AcroTray.is_visible(c));
+        c.chrome = true;
+        c.acrobat = true;
+        assert!(Cat::ChromeAI.is_visible(c) && Cat::AcroTray.is_visible(c));
+        c.build = 26200;
+        assert!(Cat::ChromeAI.is_visible(c) && Cat::AcroTray.is_visible(c));
     }
 }

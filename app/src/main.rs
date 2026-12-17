@@ -581,6 +581,8 @@ mod gui {
                 recall: sys::recall_present(),
                 ai_host: sys::ai_host_present(),
                 unified_memory: sys::unified_memory_present(),
+                chrome: sys::chrome_card_present(),
+                acrobat: sys::acrobat_card_present(),
             }
         }
 
@@ -1484,6 +1486,8 @@ At line:1 char:1",
                     Cat::LastActiveClick => "LastActiveClick=1 (click a taskbar button to open that app's last active window)".into(),
                     Cat::AiHost => "stop the WSAIFabricSvc service and set it to Manual (not Disabled); original start type saved; Recall, Click to Do and similar AI features may stop working".into(),
                     Cat::UnifiedMemory => "detection only: reports whether the unified-memory Settings handler is present; nothing is changed".into(),
+                    Cat::ChromeAI => "18 Chrome policies under HKLM\\SOFTWARE\\Policies\\Google\\Chrome; Chrome then shows 'Managed by your organization'; the downloaded on-device AI model is deleted; websites using Chrome's built-in AI APIs get errors; visiting gemini.google.com is not blocked".into(),
+                    Cat::AcroTray => "end AcroTray.exe, remove its Run and Startup-folder entries, and block every relaunch of AcroTray.exe (Image File Execution Options redirect to the do-nothing systray.exe); AcroTray.exe itself is not renamed or deleted, so Windows Installer repair is not triggered; Acrobat itself is not changed".into(),
                     _ => String::new(),
                 };
                 let mut line = format!("• {}", c.title());
@@ -2304,6 +2308,18 @@ At line:1 char:1",
                                 ui.horizontal_wrapped(|ui| {
                                     ui.add_space(26.0);
                                     ui.add(egui::Label::new(RichText::new("Stops the service and sets it to Manual, never Disabled. Recall, Click to Do, semantic search and similar AI features may stop working. Windows may start it again, and an update may reset it; Apply again if so.").small().color(k.warn)).wrap());
+                                });
+                            }
+                            if c == Cat::ChromeAI {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.add_space(26.0);
+                                    ui.add(egui::Label::new(RichText::new("Chrome will show 'Managed by your organization' while these policies are set (Revert removes it). The downloaded on-device AI model is deleted. Websites that use Chrome's built-in AI APIs will get errors. Visiting gemini.google.com on the web is not blocked.").small().color(k.warn)).wrap());
+                                });
+                            }
+                            if c == Cat::AcroTray {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.add_space(26.0);
+                                    ui.add(egui::Label::new(RichText::new("Ends AcroTray.exe, removes its startup entries and blocks it from starting again, even if an Adobe update puts the entry back. AcroTray.exe is not renamed or deleted, so Windows Installer repair is not triggered. Acrobat still opens, views and prints PDFs. Features that use the tray helper may not work while it is blocked.").small().color(k.muted)).wrap());
                                 });
                             }
                             if c == Cat::UnifiedMemory {

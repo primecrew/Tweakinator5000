@@ -1329,3 +1329,113 @@ pub fn unified_memory_dll() -> Option<String> {
 pub fn unified_memory_present() -> bool {
     is_windows_11() && unified_memory_dll().is_some()
 }
+
+// ---------------- Google Chrome / Adobe Acrobat detection (cards hidden when not installed) ----------------
+
+fn program_dirs() -> Vec<String> {
+    let mut v = vec![];
+    for var in ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"] {
+        if let Ok(d) = std::env::var(var) {
+            if !d.is_empty() && !v.iter().any(|x: &String| x.eq_ignore_ascii_case(&d)) {
+                v.push(d);
+            }
+        }
+    }
+    v
+}
+
+/// Google Chrome (stable) is installed: chrome.exe under Program Files or the per-user install folder,
+/// or Chrome registered as a browser / in App Paths. Uses the same browser registration list as the cache cleaner.
+pub fn chrome_installed() -> bool {
+    let mut exes: Vec<std::path::PathBuf> = program_dirs().iter().map(|d| std::path::PathBuf::from(d).join(r"Google\Chrome\Application\chrome.exe")).collect();
+    exes.push(local_app_data().join(r"Google\Chrome\Application\chrome.exe"));
+    if exes.iter().any(|p| p.is_file()) {
+        return true;
+    }
+    if key_exists(r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe")
+        || key_exists(r"HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe")
+    {
+        return true;
+    }
+    crate::browsers::registered_names().iter().any(|r| {
+        let r = r.to_ascii_lowercase();
+        r.contains("google chrome") && !r.contains("beta") && !r.contains("dev") && !r.contains("canary") && !r.contains("sxs")
+    })
+}
+
+/// AcroTray.exe under an Adobe install folder (32-bit or 64-bit Acrobat / Reader).
+pub fn acrotray_exe() -> Option<String> {
+    for d in program_dirs() {
+        for rel in [
+            r"Adobe\Acrobat DC\Acrobat\AcroTray.exe",
+            r"Adobe\Acrobat\Acrobat\AcroTray.exe",
+            r"Adobe\Acrobat Reader DC\Reader\AcroTray.exe",
+            r"Adobe\Acrobat Reader\Reader\AcroTray.exe",
+        ] {
+            let p = format!(r"{d}\{rel}");
+            if std::path::Path::new(&p).is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+/// Adobe Acrobat or Acrobat Reader is installed, or AcroTray is registered to start: Adobe Acrobat keys,
+/// AcroTray.exe on disk, or a Run value that starts AcroTray.exe.
+pub fn acrobat_installed() -> bool {
+    for k in [
+        r"HKLM:\SOFTWARE\Adobe\Adobe Acrobat",
+        r"HKLM:\SOFTWARE\WOW6432Node\Adobe\Adobe Acrobat",
+        r"HKLM:\SOFTWARE\Adobe\Acrobat Reader",
+        r"HKLM:\SOFTWARE\WOW6432Node\Adobe\Acrobat Reader",
+    ] {
+        if key_exists(k) {
+            return true;
+        }
+    }
+    if acrotray_exe().is_some() {
+        return true;
+    }
+    for run in ACRO_RUN_KEYS {
+        for v in reg_enum_raw(run) {
+            if raw_text(&v).to_ascii_lowercase().contains("acrotray.exe") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+pub const ACRO_RUN_KEYS: [&str; 3] = [
+    r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run",
+    r"HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run",
+    r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Run",
+];
+
+/// Text of a REG_SZ / REG_EXPAND_SZ raw value (empty for other types).
+pub fn raw_text(v: &RawVal) -> String {
+    if v.kind != "String" && v.kind != "ExpandString" {
+        return String::new();
+    }
+    let w: Vec<u16> = v.bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    String::from_utf16_lossy(&w).trim_end_matches('\0').to_string()
+}
+
+/// This app recorded changes for a category in state.json (so its card stays visible for Revert even if the program was uninstalled).
+fn tweak_recorded(prefix_checks: &[(&str, &str)]) -> bool {
+    let path = std::path::PathBuf::from(std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into())).join(r"Win10Tweaks\state.json");
+    let Ok(raw) = std::fs::read_to_string(path) else { return false };
+    let Ok(serde_json::Value::Object(m)) = serde_json::from_str::<serde_json::Value>(raw.trim_start_matches('\u{feff}')) else { return false };
+    m.iter().any(|(k, e)| prefix_checks.iter().any(|(pre, cat)| k.starts_with(pre) && e["Category"].as_str() == Some(*cat)))
+}
+
+/// Google Chrome is installed, or this app's Chrome AI policies are still recorded (card stays available for Revert).
+pub fn chrome_card_present() -> bool {
+    chrome_installed() || tweak_recorded(&[("REG|", "ChromeAI")])
+}
+
+/// Adobe Acrobat / Reader is installed, or this app's AcroTray changes are still recorded.
+pub fn acrobat_card_present() -> bool {
+    acrobat_installed() || tweak_recorded(&[("RUN|", "AcroTray"), ("IFEO|", "AcroTray"), ("ACROTRAY|", "AcroTray")])
+}

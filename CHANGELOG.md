@@ -1,5 +1,28 @@
 # Changelog
 
+## [Unreleased]
+
+Two new opt-in cards on the Privacy & Clutter tab, not part of Apply all. The version is not bumped yet.
+
+### Turn off AI in Google Chrome
+
+- New card, shown on Windows 10 and 11 only when Google Chrome is installed (or while this card's changes are still recorded, so Revert stays available).
+- Writes 18 Chrome policies (REG_DWORD) under `HKLM\SOFTWARE\Policies\Google\Chrome`, natively. Off value 1: `AIModeSettings`, `GeminiSettings`, `GeminiActOnWebSettings`, `GeminiSparkSettings`, `GeminiChromeFileUploadSettings`, `SearchContentSharingSettings`, `SmartTabSharingSettings`, `ThirdPartyAiChatSettings`, `ChromeSuggestionsSettings`, `GenAILocalFoundationalModelSettings`. Off value 2: `HelpMeWriteSettings`, `CreateThemesSettings`, `DevToolsGenAiSettings`, `AutofillGenAiSettings`, `AutomatedPasswordChangeSettings`, `VoiceTypingSettings`, `TryOnYouSettings`. Off value 0: `BuiltInAIAPIsEnabled`.
+- Each original value (or the fact that it was not set) is saved in `state.json`. Verify reads all 18 back and points to `chrome://policy`. Revert restores the originals, deletes only values this card added, and removes the Chrome policy key (and `Policies\Google`) only if it ends up empty.
+- The card and its Help topic say that Chrome shows "Managed by your organization" while the policies are set, that the downloaded on-device AI model is deleted, that websites using Chrome's built-in AI APIs get errors, and that visiting gemini.google.com is not blocked.
+
+### Stop Adobe Acrobat's AcroTray tray helper
+
+- New card, shown on Windows 10 and 11 only when Adobe Acrobat or Acrobat Reader is installed (Adobe Acrobat / Acrobat Reader registry keys, `AcroTray.exe` in an Adobe folder, or a Run entry that starts it), or while this card's changes are still recorded.
+- Ends running `AcroTray.exe` processes. Saves and removes every Run entry whose data starts `AcroTray.exe` in `HKLM\...\CurrentVersion\Run`, `HKLM\SOFTWARE\WOW6432Node\...\CurrentVersion\Run` and `HKCU\...\CurrentVersion\Run`, and moves Startup-folder shortcuts that start `AcroTray.exe` to a backup folder under `C:\ProgramData\Win10Tweaks`.
+- Blocks every launch of `AcroTray.exe` with `Debugger` = `%SystemRoot%\System32\systray.exe` under `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\AcroTray.exe`. systray.exe is a Windows stub that does nothing and exits, so relaunches by an Adobe update that puts the Run entry back, by the Adobe right-click menu handlers, or by Acrobat itself do not start AcroTray.
+- `AcroTray.exe` itself is not renamed, deleted or modified, so Windows Installer repair is not triggered. Acrobat, its updater service and its tasks are not changed.
+- Verify checks that no Run entry or Startup shortcut starts `AcroTray.exe`, that the launch block is in place, and that `AcroTray.exe` is not running. Revert restores the saved Run entries and shortcuts and removes the launch block (or restores a Debugger value that was there before).
+
+### Kit
+
+- New scripts `scripts\Disable-ChromeAI.ps1` and `scripts\Disable-AcroTray.ps1`, with originals saved in the shared `state.json`. `Apply-All-Tweaks.ps1` gains `-ChromeAI` and `-AcroTray` (not in the default set). `Verify-Tweaks.ps1` reports both, and `Revert-Tweaks.ps1` gains `-ChromeAI` and `-AcroTray`.
+
 ## 2.2.0 - 2026-12-16
 
 Two new Windows 11 cards on the Privacy & Clutter tab, both opt-in and not part of Apply all.

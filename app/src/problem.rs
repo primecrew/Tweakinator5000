@@ -118,6 +118,8 @@ impl Cat {
             Cat::LastActiveClick => "Taskbar last active click",
             Cat::AiHost => "Windows AI Components Host",
             Cat::UnifiedMemory => "Memory for graphics and AI acceleration",
+            Cat::ChromeAI => "Google Chrome AI",
+            Cat::AcroTray => "Adobe AcroTray",
             Cat::Copilot => "Copilot",
             Cat::Spotlight => "Spotlight",
             Cat::StartSearch => "Start search",

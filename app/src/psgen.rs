@@ -41,6 +41,8 @@ pub const KIT: &[(&str, &str)] = &[
     ("scripts/Enable-TaskbarLastActiveClick.ps1", include_str!("../../scripts/Enable-TaskbarLastActiveClick.ps1")),
     ("scripts/Set-AiComponentsHostManual.ps1", include_str!("../../scripts/Set-AiComponentsHostManual.ps1")),
     ("scripts/Get-UnifiedMemorySetting.ps1", include_str!("../../scripts/Get-UnifiedMemorySetting.ps1")),
+    ("scripts/Disable-ChromeAI.ps1", include_str!("../../scripts/Disable-ChromeAI.ps1")),
+    ("scripts/Disable-AcroTray.ps1", include_str!("../../scripts/Disable-AcroTray.ps1")),
     ("scripts/Clear-SoftwareDistribution.ps1", include_str!("../../scripts/Clear-SoftwareDistribution.ps1")),
     ("scripts/Set-UpdateWindow.ps1", include_str!("../../scripts/Set-UpdateWindow.ps1")),
     ("scripts/Remove-OneDrive.ps1", include_str!("../../scripts/Remove-OneDrive.ps1")),
@@ -177,6 +179,15 @@ Write-Host '[INFO] Restart Explorer or sign out if the taskbar does not turn bla
 "#);
             }
             Cat::MenuDelay => s.push_str("Write-Host '[INFO] Sign out and back in for the new menu delay to take effect.'\n"),
+            Cat::ChromeAI => s.push_str("Write-Host '[INFO] Chrome shows Managed by your organization while these policies are set. Check chrome://policy. Visiting gemini.google.com is not blocked.'\n"),
+            Cat::AcroTray => {
+                s.push_str(r#"Get-Process -Name AcroTray -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+foreach($k in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run','HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'){ if(-not (Test-Path -LiteralPath $k)){continue}; $key=Get-Item -LiteralPath $k; foreach($n in @($key.GetValueNames())){ if($n -and ([string]$key.GetValue($n,$null,'DoNotExpandEnvironmentNames')).ToLowerInvariant().Contains('acrotray.exe')){ Remove-ItemProperty -LiteralPath $k -Name $n -Force; Write-Host "[SET] $k\$n : removed (started AcroTray.exe)" } } }
+$ifeo='HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\AcroTray.exe'; $blk=Join-Path $env:SystemRoot 'System32\systray.exe'
+if(-not (Test-Path -LiteralPath $ifeo)){ New-Item -Path $ifeo -Force | Out-Null }; New-ItemProperty -LiteralPath $ifeo -Name Debugger -PropertyType String -Value $blk -Force | Out-Null; Write-Host "[SET] $ifeo\Debugger -> $blk (AcroTray.exe launches blocked)"
+Write-Host '[INFO] AcroTray.exe itself is not renamed or deleted. Acrobat, its updater and its services are not changed. Use the app or the exported kit to save originals for Revert.'
+"#);
+            }
             Cat::AiHost => {
                 s.push_str(r#"$n='WSAIFabricSvc'; $k="HKLM:\SYSTEM\CurrentControlSet\Services\$n"
 if(-not (Test-Path -LiteralPath $k)){ Write-Host "[SKIP] Service $n is not present on this PC" } else { $o=[int](Get-ItemProperty -LiteralPath $k).Start

@@ -209,6 +209,8 @@ pub mod ops {
             (Cat::MenuDelay, mk(0, &["Desktop\\MenuShowDelay"])),
             (Cat::LastActiveClick, mk(0, &["Advanced\\LastActiveClick"])),
             (Cat::AiHost, mk(0, &["WSAIFabricSvc start type is not Manual"])),
+            (Cat::ChromeAI, mk(0, &["Chrome AI policies"])),
+            (Cat::AcroTray, mk(0, &["AcroTray.exe launch block is not in place"])),
         ]
     }
     pub fn apply(log: &mut Log, _cats: &[Cat], _o: Opts) {
@@ -315,6 +317,20 @@ pub mod sys {
     }
     pub fn unified_memory_present() -> bool {
         unified_memory_dll().is_some()
+    }
+    /// Preview: pretend Google Chrome is installed unless TWEAK_PREVIEW_NO_CHROME=1.
+    pub fn chrome_installed() -> bool {
+        std::env::var_os("TWEAK_PREVIEW_NO_CHROME").is_none()
+    }
+    pub fn chrome_card_present() -> bool {
+        chrome_installed()
+    }
+    /// Preview: pretend Adobe Acrobat is installed unless TWEAK_PREVIEW_NO_ACROBAT=1.
+    pub fn acrobat_installed() -> bool {
+        std::env::var_os("TWEAK_PREVIEW_NO_ACROBAT").is_none()
+    }
+    pub fn acrobat_card_present() -> bool {
+        acrobat_installed()
     }
     pub fn archive_app_registered() -> Option<String> {
         Some("7-Zip".into())

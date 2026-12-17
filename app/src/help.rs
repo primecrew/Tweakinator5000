@@ -109,6 +109,8 @@ pub fn id_for(c: Cat) -> &'static str {
         Cat::LastActiveClick => ID_LASTACTIVECLICK,
         Cat::AiHost => ID_AIHOST,
         Cat::UnifiedMemory => ID_UNIFIEDMEMORY,
+        Cat::ChromeAI => ID_CHROMEAI,
+        Cat::AcroTray => ID_ACROTRAY,
         Cat::OneDrive => ID_ONEDRIVE,
     }
 }
@@ -147,6 +149,8 @@ pub fn tip_for(c: Cat) -> &'static str {
         Cat::LastActiveClick => "Clicking a taskbar button opens that app’s last active window instead of the thumbnail list. Works on Windows 10; some Windows 11 builds ignore it. Optional, off by default. Click for details.",
         Cat::AiHost => "Stops the Windows AI Components Host (WSAIFabricSvc) and sets it to Manual, so it does not preload AI models into memory. Windows 11 with that service only. Optional, off by default. Click for details.",
         Cat::UnifiedMemory => "Checks whether this PC has the hidden “Memory for graphics and AI acceleration” feature and reports it. Read-only: it changes nothing. Click for details.",
+        Cat::ChromeAI => "Turns off Google Chrome's AI features (AI Mode, Gemini in Chrome, the on-device AI model, Help me write and others) with Chrome's own policies. Optional, off by default. Click for details.",
+        Cat::AcroTray => "Stops Adobe Acrobat's AcroTray (Acrobat Assistant) tray helper and keeps it from coming back, without changing Acrobat itself. Optional, off by default. Click for details.",
         Cat::OneDrive => "A guided wizard to stop OneDrive and remove it. Your files are never deleted. Click for details.",
     }
 }
@@ -198,6 +202,8 @@ const TOPICS: &[Topic] = &[
     Topic { id: ID_LASTACTIVECLICK, title: "Taskbar click opens last active window", prose: LASTACTIVECLICK, cat: Some(Cat::LastActiveClick) },
     Topic { id: ID_AIHOST, title: "Stop the Windows AI Components Host preloading AI models", prose: AIHOST, cat: Some(Cat::AiHost) },
     Topic { id: ID_UNIFIEDMEMORY, title: "Memory for graphics and AI acceleration (detect only)", prose: UNIFIEDMEMORY, cat: Some(Cat::UnifiedMemory) },
+    Topic { id: ID_CHROMEAI, title: "Turn off AI in Google Chrome", prose: CHROMEAI, cat: Some(Cat::ChromeAI) },
+    Topic { id: ID_ACROTRAY, title: "Stop Adobe Acrobat's AcroTray tray helper", prose: ACROTRAY, cat: Some(Cat::AcroTray) },
     Topic { id: ID_RECALL, title: "Turn off Recall and Click to Do", prose: RECALL, cat: Some(Cat::Recall) },
     Topic { id: ID_TEMPCLEAN, title: "Clean temp files", prose: TEMPCLEAN, cat: None },
     Topic { id: ID_BROWSERCACHE, title: "Clean browser cache", prose: BROWSERCACHE, cat: None },
@@ -1634,4 +1640,55 @@ What this card does
 
 Where it shows
 • Privacy & Clutter tab. Only on Windows 11 when that Settings handler is present. Apply, Verify and Revert only write the report to the log.
+";
+
+pub const ID_CHROMEAI: &str = "tweak-chromeai";
+pub const ID_ACROTRAY: &str = "tweak-acrotray";
+
+const CHROMEAI: &str = "\\
+Turns off Google Chrome's built-in AI features with Chrome's own policies, written under HKLM\\SOFTWARE\\Policies\\Google\\Chrome. Optional and off by default; not part of Apply all, because Chrome then shows “Managed by your organization” in its menu.
+
+Where it shows
+• Privacy & Clutter tab, on Windows 10 and Windows 11. Shown only when Google Chrome is installed (or while this card's changes are still recorded, so Revert stays available).
+
+What it changes
+• 18 policy values, all REG_DWORD. The off value is not the same for every policy:
+• Set to 1: AIModeSettings (AI Mode in the address bar and New Tab page), GeminiSettings (Gemini in Chrome), GeminiActOnWebSettings, GeminiSparkSettings, GeminiChromeFileUploadSettings, SearchContentSharingSettings, SmartTabSharingSettings, ThirdPartyAiChatSettings, ChromeSuggestionsSettings, and GenAILocalFoundationalModelSettings (also deletes the downloaded on-device AI model).
+• Set to 2 (for these, 1 would still allow the feature): HelpMeWriteSettings, CreateThemesSettings, DevToolsGenAiSettings, AutofillGenAiSettings, AutomatedPasswordChangeSettings, VoiceTypingSettings, TryOnYouSettings.
+• Set to 0: BuiltInAIAPIsEnabled, so websites cannot use Chrome's built-in AI APIs.
+• Each value's original (or the fact that it was not set) is saved first.
+
+Good to know
+• Chrome shows “Managed by your organization” while any Chrome policy is set. That is harmless, and Revert removes it.
+• The downloaded on-device AI model is deleted. Chrome downloads it again later if the AI features are turned back on and it needs it.
+• Websites that use Chrome's built-in AI APIs will get errors from those APIs.
+• Visiting gemini.google.com as a normal website is not blocked.
+• The policies apply to the next Chrome start, or right away when Chrome reloads its policies. chrome://policy in Chrome lists them.
+
+How to undo it
+• Tick this card and click Revert selected…. Each value goes back to its saved original, and values this card added are deleted. If HKLM\\SOFTWARE\\Policies\\Google\\Chrome is then empty, it is removed (and Policies\\Google too, if that is empty).
+";
+
+const ACROTRAY: &str = "\\
+Stops Adobe Acrobat's AcroTray.exe (the “Acrobat Assistant” tray helper) and keeps it from coming back. Optional and off by default; not part of Apply all.
+
+Where it shows
+• Privacy & Clutter tab, on Windows 10 and Windows 11. Shown only when Adobe Acrobat or Acrobat Reader is installed (Adobe Acrobat registry keys, AcroTray.exe in an Adobe folder, or a startup entry that starts it), or while this card's changes are still recorded.
+
+What it changes
+• Ends any running AcroTray.exe process.
+• Saves and removes every startup (Run) entry whose command starts AcroTray.exe, in HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run, HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run and HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run (for example “Acrobat Assistant 8.0”).
+• Saves and removes Startup-folder shortcuts that start AcroTray.exe, by moving them to a backup folder under C:\\ProgramData\\Win10Tweaks.
+• Blocks every launch of AcroTray.exe: it adds a Debugger value under HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\AcroTray.exe that points to the Windows stub systray.exe, which does nothing and exits. So AcroTray cannot come back when an Adobe update puts its startup entry back, or when the Adobe right-click menu entries, Acrobat or another program try to start it.
+
+Why this is safe for Acrobat
+• AcroTray.exe itself is not renamed, deleted or modified, so Windows Installer does not see a missing file and does not start a repair.
+• Adobe Acrobat, its updater service and its scheduled tasks are not changed. Acrobat still opens, views and prints PDFs.
+• Side effects: features that rely on the tray helper (some PDF conversion actions and tray notifications) may not work while it is blocked. Revert brings them back.
+
+Verify
+• Checks that no Run entry or Startup shortcut starts AcroTray.exe, that the launch block is in place, and that AcroTray.exe is not running.
+
+How to undo it
+• Tick this card and click Revert selected…. The saved startup entries and shortcuts are put back, and the launch block is removed (a Debugger value that was there before is restored). AcroTray starts again at the next sign-in, or when Acrobat starts it.
 ";

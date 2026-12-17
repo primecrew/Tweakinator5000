@@ -563,7 +563,26 @@ function Get-TweakManifest {
         @('LastActiveClick', $adv, 'LastActiveClick', 'DWord', 1, 'BestEffort'),
         @('Recall', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', 'AllowRecallEnablement', 'DWord', 0, 'Core', 22000),
         @('Recall', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', 'DisableAIDataAnalysis', 'DWord', 1, 'Core', 22000),
-        @('Recall', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', 'DisableClickToDo', 'DWord', 1, 'Core', 22000)
+        @('Recall', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', 'DisableClickToDo', 'DWord', 1, 'Core', 22000),
+        # Turn off AI in Google Chrome (opt-in; scripts\Disable-ChromeAI.ps1). The off value differs per policy: 1, 2 or 0.
+        @('ChromeAI', 'HKLM:\SOFTWARE\Policies\Google\Chrome', 'AIModeSettings', 'DWord', 1, 'Core'),
+        @('ChromeAI', 'HKLM:\SOFTWARE\Policies\Google\Chrome', 'GeminiSettings', 'DWord', 1, 'Core'),
+        @('ChromeAI', 'HKLM:\SOFTWARE\Policies\Google\Chrome', 'GeminiActOnWebSettings', 'DWord', 1, 'Core'),
+        @('ChromeAI', 'HKLM:\SOFTWARE\Policies\Google\Chrome', 'GeminiSparkSettings', 'DWord', 1, 'Core'),
+        @('ChromeAI', 'HKLM:\SOFTWARE\Policies\Google\Chrome', 'GeminiChromeFileUploadSettings', 'DWord', 1, 'Core'),
+        @('ChromeAI', 'HKLM:\SOFTWARE\Policies\Google\Chrome', 'SearchContentSharingSettings', 'DWord', 1, 'Core'),
+        @('ChromeAI', 'HKLM:\SOFTWARE\Policies\Google\Chrome', 'SmartTabSharingSettings', 'DWord', 1, 'Core'),
+        @('ChromeAI', 'HKLM:\SOFTWARE\Policies\Google\Chrome', 'ThirdPartyAiChatSettings', 'DWord', 1, 'Core'),
+        @('ChromeAI', 'HKLM:\SOFTWARE\Policies\Google\Chrome', 'ChromeSuggestionsSettings', 'DWord', 1, 'Core'),
+        @('ChromeAI', 'HKLM:\SOFTWARE\Policies\Google\Chrome', 'GenAILocalFoundationalModelSettings', 'DWord', 1, 'Core'),
+        @('ChromeAI', 'HKLM:\SOFTWARE\Policies\Google\Chrome', 'HelpMeWriteSettings', 'DWord', 2, 'Core'),
+        @('ChromeAI', 'HKLM:\SOFTWARE\Policies\Google\Chrome', 'CreateThemesSettings', 'DWord', 2, 'Core'),
+        @('ChromeAI', 'HKLM:\SOFTWARE\Policies\Google\Chrome', 'DevToolsGenAiSettings', 'DWord', 2, 'Core'),
+        @('ChromeAI', 'HKLM:\SOFTWARE\Policies\Google\Chrome', 'AutofillGenAiSettings', 'DWord', 2, 'Core'),
+        @('ChromeAI', 'HKLM:\SOFTWARE\Policies\Google\Chrome', 'AutomatedPasswordChangeSettings', 'DWord', 2, 'Core'),
+        @('ChromeAI', 'HKLM:\SOFTWARE\Policies\Google\Chrome', 'VoiceTypingSettings', 'DWord', 2, 'Core'),
+        @('ChromeAI', 'HKLM:\SOFTWARE\Policies\Google\Chrome', 'TryOnYouSettings', 'DWord', 2, 'Core'),
+        @('ChromeAI', 'HKLM:\SOFTWARE\Policies\Google\Chrome', 'BuiltInAIAPIsEnabled', 'DWord', 0, 'Core')
     )
     foreach ($r in $m) {
         $mb = 0

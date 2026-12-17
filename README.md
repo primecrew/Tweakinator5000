@@ -188,6 +188,18 @@ Apply selected shows exactly what each of the two cards will do before anything 
 
 ![Help topic: Memory for graphics and AI acceleration (detect only)](docs/screenshots/44-help-unified-memory.png)
 
+### Turn off AI in Google Chrome (optional, next build)
+
+Turns off Google Chrome's built-in AI features with Chrome's own policies under `HKLM\SOFTWARE\Policies\Google\Chrome`: 18 REG_DWORD values. The off value is 1 for `AIModeSettings`, `GeminiSettings`, `GeminiActOnWebSettings`, `GeminiSparkSettings`, `GeminiChromeFileUploadSettings`, `SearchContentSharingSettings`, `SmartTabSharingSettings`, `ThirdPartyAiChatSettings`, `ChromeSuggestionsSettings` and `GenAILocalFoundationalModelSettings`; 2 for `HelpMeWriteSettings`, `CreateThemesSettings`, `DevToolsGenAiSettings`, `AutofillGenAiSettings`, `AutomatedPasswordChangeSettings`, `VoiceTypingSettings` and `TryOnYouSettings`; and 0 for `BuiltInAIAPIsEnabled`. It is on the **Privacy & Clutter** tab, opt-in and not part of Apply all, on Windows 10 and 11, and shown only when Google Chrome is installed. Originals are saved first. Verify reads all 18 back; `chrome://policy` in Chrome lists them. Revert restores the originals, deletes only the values this card added, and removes the Chrome policy key only if it is then empty.
+
+Chrome shows **Managed by your organization** while these policies are set (Revert removes it). The downloaded on-device AI model is deleted. Websites that use Chrome's built-in AI APIs get errors. Visiting gemini.google.com on the web is not blocked.
+
+### Stop Adobe Acrobat's AcroTray tray helper (optional, next build)
+
+Stops Adobe Acrobat's `AcroTray.exe` ("Acrobat Assistant") and keeps it from coming back. It is on the **Privacy & Clutter** tab, opt-in and not part of Apply all, on Windows 10 and 11, and shown only when Adobe Acrobat or Acrobat Reader is installed.
+
+Apply ends running `AcroTray.exe` processes, saves and removes every Run entry (HKLM, WOW6432Node and HKCU) whose command starts `AcroTray.exe`, moves Startup-folder shortcuts that start it to a backup folder under `C:\ProgramData\Win10Tweaks`, and blocks every launch of `AcroTray.exe` with an Image File Execution Options `Debugger` that points to the Windows stub `systray.exe` (which does nothing and exits). That block also covers relaunches by an Adobe update that puts the startup entry back, by the Adobe right-click menu entries, or by Acrobat itself. `AcroTray.exe` itself is not renamed, deleted or modified, so Windows Installer repair is not triggered, and Acrobat, its updater and its services are not changed. Features that use the tray helper may not work while it is blocked. Verify checks the startup entries, the launch block and that `AcroTray.exe` is not running. Revert restores the saved entries and shortcuts and removes the block.
+
 ### Turn off Recall and Click to Do
 
 When Recall or Click to Do is present (typically a Copilot+ PC), this card turns off snapshot saving and Click to Do through the official WindowsAI policies. The card is hidden when those features are not present. A restart is needed to fully remove Recall.
