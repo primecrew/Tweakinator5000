@@ -43,6 +43,7 @@ pub const KIT: &[(&str, &str)] = &[
     ("scripts/Get-UnifiedMemorySetting.ps1", include_str!("../../scripts/Get-UnifiedMemorySetting.ps1")),
     ("scripts/Disable-ChromeAI.ps1", include_str!("../../scripts/Disable-ChromeAI.ps1")),
     ("scripts/Disable-AcroTray.ps1", include_str!("../../scripts/Disable-AcroTray.ps1")),
+    ("scripts/Disable-EdgePdfRecommendation.ps1", include_str!("../../scripts/Disable-EdgePdfRecommendation.ps1")),
     ("scripts/Clear-SoftwareDistribution.ps1", include_str!("../../scripts/Clear-SoftwareDistribution.ps1")),
     ("scripts/Set-UpdateWindow.ps1", include_str!("../../scripts/Set-UpdateWindow.ps1")),
     ("scripts/Remove-OneDrive.ps1", include_str!("../../scripts/Remove-OneDrive.ps1")),
@@ -179,6 +180,7 @@ Write-Host '[INFO] Restart Explorer or sign out if the taskbar does not turn bla
 "#);
             }
             Cat::MenuDelay => s.push_str("Write-Host '[INFO] Sign out and back in for the new menu delay to take effect.'\n"),
+            Cat::EdgePdf => s.push_str("Write-Host '[INFO] Restart Microsoft Edge to see the change (edge://policy). Microsoft says this policy does not apply to an Edge profile signed in with a Microsoft account. Use the app or the exported kit to save originals for Revert.'\n"),
             Cat::ChromeAI => s.push_str("Write-Host '[INFO] Chrome shows Managed by your organization while these policies are set. Check chrome://policy. Visiting gemini.google.com is not blocked.'\n"),
             Cat::AcroTray => {
                 s.push_str(r#"Get-Process -Name AcroTray -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue

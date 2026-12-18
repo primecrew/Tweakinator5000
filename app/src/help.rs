@@ -111,6 +111,7 @@ pub fn id_for(c: Cat) -> &'static str {
         Cat::UnifiedMemory => ID_UNIFIEDMEMORY,
         Cat::ChromeAI => ID_CHROMEAI,
         Cat::AcroTray => ID_ACROTRAY,
+        Cat::EdgePdf => ID_EDGEPDF,
         Cat::OneDrive => ID_ONEDRIVE,
     }
 }
@@ -151,6 +152,7 @@ pub fn tip_for(c: Cat) -> &'static str {
         Cat::UnifiedMemory => "Checks whether this PC has the hidden “Memory for graphics and AI acceleration” feature and reports it. Read-only: it changes nothing. Click for details.",
         Cat::ChromeAI => "Turns off Google Chrome's AI features (AI Mode, Gemini in Chrome, the on-device AI model, Help me write and others) with Chrome's own policies. Optional, off by default. Click for details.",
         Cat::AcroTray => "Stops Adobe Acrobat's AcroTray (Acrobat Assistant) tray helper and keeps it from coming back, without changing Acrobat itself. Optional, off by default. Click for details.",
+        Cat::EdgePdf => "Stops Microsoft Edge recommending itself as the default PDF viewer. Optional, off by default. Click for details.",
         Cat::OneDrive => "A guided wizard to stop OneDrive and remove it. Your files are never deleted. Click for details.",
     }
 }
@@ -204,6 +206,7 @@ const TOPICS: &[Topic] = &[
     Topic { id: ID_UNIFIEDMEMORY, title: "Memory for graphics and AI acceleration (detect only)", prose: UNIFIEDMEMORY, cat: Some(Cat::UnifiedMemory) },
     Topic { id: ID_CHROMEAI, title: "Turn off AI in Google Chrome", prose: CHROMEAI, cat: Some(Cat::ChromeAI) },
     Topic { id: ID_ACROTRAY, title: "Stop Adobe Acrobat's AcroTray tray helper", prose: ACROTRAY, cat: Some(Cat::AcroTray) },
+    Topic { id: ID_EDGEPDF, title: "Stop Edge's default PDF viewer recommendation", prose: EDGEPDF, cat: Some(Cat::EdgePdf) },
     Topic { id: ID_RECALL, title: "Turn off Recall and Click to Do", prose: RECALL, cat: Some(Cat::Recall) },
     Topic { id: ID_TEMPCLEAN, title: "Clean temp files", prose: TEMPCLEAN, cat: None },
     Topic { id: ID_BROWSERCACHE, title: "Clean browser cache", prose: BROWSERCACHE, cat: None },
@@ -1640,6 +1643,29 @@ What this card does
 
 Where it shows
 • Privacy & Clutter tab. Only on Windows 11 when that Settings handler is present. Apply, Verify and Revert only write the report to the log.
+";
+
+pub const ID_EDGEPDF: &str = "tweak-edgepdf";
+
+const EDGEPDF: &str = "\\
+Stops Microsoft Edge from recommending itself as the default PDF viewer (the “Set Microsoft Edge as your default PDF viewer” prompt). Optional and off by default; not part of Apply all.
+
+Where it shows
+• Privacy & Clutter tab, right after Remove Copilot, on Windows 10 and Windows 11.
+
+What it changes
+• Writes ShowPDFDefaultRecommendationsEnabled = 0 (REG_DWORD) under HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge. The Edge policy key is created if it is missing. 0 means no recommendations; a missing value or 1 means recommendations are shown.
+• The original value (or the fact that it was not set) is saved first, and so is whether the Edge policy key already existed.
+• Supported by Microsoft Edge 93 and later. Restart Edge to see the change.
+
+Good to know
+• Microsoft says this policy does not apply to an Edge profile signed in with a Microsoft account.
+• The same policy can also be set per user under HKCU\\Software\\Policies\\Microsoft\\Edge. If that per-user value is 1 (recommendations on), Verify warns about it.
+• edge://policy in Edge lists the policy after a restart.
+• PDF files still open in whatever program is your default PDF viewer; only the recommendation is turned off.
+
+How to undo it
+• Tick this card and click Revert selected…. The value goes back to its saved original, or is deleted if it was not set before. If this card created HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge and it is empty afterwards, the key is removed too.
 ";
 
 pub const ID_CHROMEAI: &str = "tweak-chromeai";

@@ -72,6 +72,13 @@ foreach ($d in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA)
 if ((Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe') -or (Test-Path -LiteralPath $chromeKey)) { $chromeThere = $true }
 if ($chromeThere) { Add-Result 'ChromeAI' 'chrome://policy' 'INFO' 'Chrome lists the policies below at chrome://policy (restart Chrome or reload policies there)' }
 
+# Stop Edge's default PDF viewer recommendation
+$edgeCu = 'HKCU:\Software\Policies\Microsoft\Edge'
+if (Test-Path -LiteralPath $edgeCu) {
+    $ev = (Get-Item -LiteralPath $edgeCu).GetValue('ShowPDFDefaultRecommendationsEnabled', $null)
+    if ($null -ne $ev -and [int]$ev -eq 1) { Add-Result 'EdgePdf' "$edgeCu\ShowPDFDefaultRecommendationsEnabled" 'WARN' '1 (per-user policy turns the recommendations on); check edge://policy after restarting Edge' }
+}
+
 # Stop Adobe Acrobat's AcroTray (only when Acrobat / Reader is installed or this kit recorded AcroTray changes)
 $acroThere = $false
 foreach ($k in 'HKLM:\SOFTWARE\Adobe\Adobe Acrobat', 'HKLM:\SOFTWARE\WOW6432Node\Adobe\Adobe Acrobat', 'HKLM:\SOFTWARE\Adobe\Acrobat Reader', 'HKLM:\SOFTWARE\WOW6432Node\Adobe\Acrobat Reader') { if (Test-Path -LiteralPath $k) { $acroThere = $true } }

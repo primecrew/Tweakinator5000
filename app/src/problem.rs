@@ -120,6 +120,7 @@ impl Cat {
             Cat::UnifiedMemory => "Memory for graphics and AI acceleration",
             Cat::ChromeAI => "Google Chrome AI",
             Cat::AcroTray => "Adobe AcroTray",
+            Cat::EdgePdf => "Edge PDF recommendation",
             Cat::Copilot => "Copilot",
             Cat::Spotlight => "Spotlight",
             Cat::StartSearch => "Start search",

@@ -9,7 +9,7 @@
     Snap flyout, Explorer Gallery, Zip folders, Solid black taskbar, Menu show delay, Last active
     click, Windows AI Components Host) are not in that default set; run their own scripts in scripts\ (Set-BlackTaskbar.ps1,
     Set-MenuShowDelay.ps1, Enable-TaskbarLastActiveClick.ps1, Set-AiComponentsHostManual.ps1, Disable-ChromeAI.ps1,
-    Disable-AcroTray.ps1), or use -AiHost, -ChromeAI or -AcroTray.
+    Disable-AcroTray.ps1, Disable-EdgePdfRecommendation.ps1), or use -AiHost, -ChromeAI, -AcroTray or -EdgePdf.
   Category switches include -Updates, -Notifications, -BlockWin11, -Copilot, -Spotlight,
     -StartSearch, -Scoobe, -GodMode, -PinWin11, -StartLeft, -TaskbarSearch, -ClassicMenu,
     -TaskView, -StartReco, -TaskbarCombine, -ExplorerThisPC, -AccountNags, -LocalAccount,
@@ -53,6 +53,7 @@ param(
     [switch]$UnifiedMemoryDetect,  # read-only: report the unified-memory Settings handler
     [switch]$ChromeAI,             # opt-in: turn off AI in Google Chrome (Chrome policies)
     [switch]$AcroTray,             # opt-in: stop Adobe Acrobat's AcroTray tray helper and block relaunches
+    [switch]$EdgePdf,              # opt-in: stop Edge recommending itself as the default PDF viewer
     [switch]$CleanSoftwareDistribution,
     [switch]$SkipCleanup,              # with "everything", skip the SoftwareDistribution cleanup
     [switch]$PolicyOnly,               # updates: policies only, keep services/tasks
@@ -140,6 +141,7 @@ if ($AiHost)        { Invoke-Child 'Set-AiComponentsHostManual.ps1' }
 if ($UnifiedMemoryDetect) { Invoke-Child 'Get-UnifiedMemorySetting.ps1' }
 if ($ChromeAI)      { Invoke-Child 'Disable-ChromeAI.ps1' }
 if ($AcroTray)      { Invoke-Child 'Disable-AcroTray.ps1' }
+if ($EdgePdf)       { Invoke-Child 'Disable-EdgePdfRecommendation.ps1' }
 
 if ($RegisterReapplyTask) {
     $argLine = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`" -Unattended"

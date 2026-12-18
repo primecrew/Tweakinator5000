@@ -46,6 +46,8 @@ pub enum Cat {
     ChromeAI,
     /// Stop Adobe Acrobat's AcroTray (Acrobat Assistant) tray helper: end it, remove its Run entries, block relaunches. Opt-in.
     AcroTray,
+    /// Stop Microsoft Edge recommending itself as the default PDF viewer (ShowPDFDefaultRecommendationsEnabled=0). Opt-in.
+    EdgePdf,
     /// OneDrive removal wizard only. Deliberately NOT in Cat::ALL: Apply all / Revert all never touch OneDrive.
     OneDrive,
 }
@@ -106,7 +108,7 @@ impl ViewCtx {
 }
 
 impl Cat {
-    pub const ALL: [Cat; 34] = [
+    pub const ALL: [Cat; 35] = [
         Cat::Cleanup,
         Cat::Updates,
         Cat::Notifications,
@@ -128,6 +130,7 @@ impl Cat {
         Cat::ExplorerGallery,
         Cat::ZipFolders,
         Cat::Copilot,
+        Cat::EdgePdf,
         Cat::Spotlight,
         Cat::Scoobe,
         Cat::AccountNags,
@@ -179,6 +182,7 @@ impl Cat {
             Cat::UnifiedMemory => "UnifiedMemory",
             Cat::ChromeAI => "ChromeAI",
             Cat::AcroTray => "AcroTray",
+            Cat::EdgePdf => "EdgePdf",
             Cat::OneDrive => "OneDrive",
         }
     }
@@ -218,6 +222,7 @@ impl Cat {
             Cat::UnifiedMemory => "Memory for graphics and AI acceleration (detect only)",
             Cat::ChromeAI => "Turn off AI in Google Chrome",
             Cat::AcroTray => "Stop Adobe Acrobat's AcroTray tray helper",
+            Cat::EdgePdf => "Stop Edge's default PDF viewer recommendation",
             Cat::OneDrive => "OneDrive removal",
         }
     }
@@ -257,6 +262,7 @@ impl Cat {
             Cat::UnifiedMemory => "Memory for graphics and AI acceleration (IntelligentCarveout): detect and report only, changes nothing",
             Cat::ChromeAI => "Turn off AI in Google Chrome (AI Mode, Gemini, on-device model, Help me write and other AI features)",
             Cat::AcroTray => "Stop Adobe Acrobat's AcroTray (Acrobat Assistant) tray helper and keep it from coming back",
+            Cat::EdgePdf => "Stop Microsoft Edge recommending itself as the default PDF viewer",
             Cat::OneDrive => "OneDrive removal (wizard only)",
         }
     }
@@ -265,7 +271,7 @@ impl Cat {
             Cat::Updates | Cat::Notifications | Cat::BlockWin11 | Cat::PinWin11 | Cat::ExcludeDrivers | Cat::PauseUpdates => Tab::Updates,
             Cat::StartSearch | Cat::StartLeft | Cat::TaskbarSearch | Cat::ClassicMenu | Cat::TaskView | Cat::StartReco | Cat::TaskbarCombine | Cat::EndTask | Cat::SnapFlyout | Cat::BlackTaskbar | Cat::LastActiveClick => Tab::StartTaskbar,
             Cat::GodMode | Cat::ExplorerThisPC | Cat::ExplorerGallery | Cat::ZipFolders | Cat::MenuDelay => Tab::ExplorerDesktop,
-            Cat::Copilot | Cat::Spotlight | Cat::Scoobe | Cat::AccountNags | Cat::LocalAccount | Cat::Recall | Cat::AdvertisingId | Cat::AiHost | Cat::UnifiedMemory | Cat::ChromeAI | Cat::AcroTray => Tab::PrivacyClutter,
+            Cat::Copilot | Cat::Spotlight | Cat::Scoobe | Cat::AccountNags | Cat::LocalAccount | Cat::Recall | Cat::AdvertisingId | Cat::AiHost | Cat::UnifiedMemory | Cat::ChromeAI | Cat::AcroTray | Cat::EdgePdf => Tab::PrivacyClutter,
             Cat::Cleanup => Tab::Cleanup,
             Cat::OneDrive => Tab::Tools,
         }
@@ -311,7 +317,7 @@ impl Cat {
     pub fn default_on(self) -> bool {
         !matches!(
             self,
-            Cat::Cleanup | Cat::ExcludeDrivers | Cat::PauseUpdates | Cat::EndTask | Cat::SnapFlyout | Cat::ExplorerGallery | Cat::ZipFolders | Cat::BlackTaskbar | Cat::MenuDelay | Cat::LastActiveClick | Cat::AiHost | Cat::UnifiedMemory | Cat::ChromeAI | Cat::AcroTray
+            Cat::Cleanup | Cat::ExcludeDrivers | Cat::PauseUpdates | Cat::EndTask | Cat::SnapFlyout | Cat::ExplorerGallery | Cat::ZipFolders | Cat::BlackTaskbar | Cat::MenuDelay | Cat::LastActiveClick | Cat::AiHost | Cat::UnifiedMemory | Cat::ChromeAI | Cat::AcroTray | Cat::EdgePdf
         )
     }
     /// True when this card should be shown for the running OS / mode.
@@ -656,6 +662,8 @@ pub const REG: &[RegItem] = &[
     r!(OneDrive, OD_POL_LM, "PreventNetworkTrafficPreUserSignIn", Val::D(1), Core),
     // Turn off AI in Google Chrome (opt-in). Chrome's own policies; the off value differs per policy (1, 2 or 0).
     // GenAILocalFoundationalModelSettings=1 also removes the downloaded on-device model.
+    // Stop Edge's "Set Microsoft Edge as your default PDF viewer" recommendation (opt-in). 0 = no recommendations.
+    r!(EdgePdf, EDGE_POL, "ShowPDFDefaultRecommendationsEnabled", Val::D(0), Core),
     r!(ChromeAI, CHROME_POL, "AIModeSettings", Val::D(1), Core),
     r!(ChromeAI, CHROME_POL, "GeminiSettings", Val::D(1), Core),
     r!(ChromeAI, CHROME_POL, "GeminiActOnWebSettings", Val::D(1), Core),
@@ -677,6 +685,9 @@ pub const REG: &[RegItem] = &[
 ];
 
 /// Google Chrome machine policies (Chrome reads HKLM\SOFTWARE\Policies\Google\Chrome).
+/// Microsoft Edge machine policies.
+pub const EDGE_POL: &str = r"HKLM:\SOFTWARE\Policies\Microsoft\Edge";
+
 pub const CHROME_POL: &str = r"HKLM:\SOFTWARE\Policies\Google\Chrome";
 
 // ---------------- OneDrive wizard ----------------
@@ -1357,5 +1368,25 @@ mod chrome_acro_tests {
         assert!(Cat::ChromeAI.is_visible(c) && Cat::AcroTray.is_visible(c));
         c.build = 26200;
         assert!(Cat::ChromeAI.is_visible(c) && Cat::AcroTray.is_visible(c));
+    }
+}
+
+#[cfg(test)]
+mod edge_pdf_tests {
+    use super::*;
+
+    #[test]
+    fn edge_pdf_card_is_opt_in_and_writes_zero() {
+        let items: Vec<&RegItem> = REG.iter().filter(|i| i.cat == Cat::EdgePdf).collect();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].path, EDGE_POL);
+        assert_eq!(items[0].name, "ShowPDFDefaultRecommendationsEnabled");
+        assert_eq!(items[0].val, Val::D(0));
+        assert!(!Cat::EdgePdf.default_on());
+        assert_eq!(Cat::EdgePdf.tab(), Tab::PrivacyClutter);
+        let pos = |c: Cat| Cat::ALL.iter().position(|x| *x == c).unwrap();
+        assert_eq!(pos(Cat::EdgePdf), pos(Cat::Copilot) + 1);
+        let c = ViewCtx { build: 19045, expert: false, home: false, recall: false, ai_host: false, unified_memory: false, chrome: false, acrobat: false };
+        assert!(Cat::EdgePdf.is_visible(c));
     }
 }

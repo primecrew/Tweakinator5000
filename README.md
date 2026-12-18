@@ -194,6 +194,12 @@ Turns off Google Chrome's built-in AI features with Chrome's own policies under 
 
 Chrome shows **Managed by your organization** while these policies are set (Revert removes it). The downloaded on-device AI model is deleted. Websites that use Chrome's built-in AI APIs get errors. Visiting gemini.google.com on the web is not blocked.
 
+### Stop Edge's default PDF viewer recommendation (optional, next build)
+
+Stops Microsoft Edge from recommending itself as the default PDF viewer. It is on the **Privacy & Clutter** tab, right after **Remove Copilot**, opt-in and not part of Apply all, on Windows 10 and 11.
+
+Apply writes `ShowPDFDefaultRecommendationsEnabled` = 0 (REG_DWORD) under `HKLM\SOFTWARE\Policies\Microsoft\Edge`, creating the key if it is missing, after saving the original value or its absence. 0 means no recommendations; a missing value or 1 means they are shown. Supported by Edge 93 and later; restart Edge to see it. Verify reads the value back and warns if the per-user value under `HKCU\Software\Policies\Microsoft\Edge` is 1. Revert restores the original or deletes the value if it was not set before, and removes the Edge policy key only if this card created it and it is empty afterwards. Microsoft says this policy does not apply to an Edge profile signed in with a Microsoft account. The kit script is `scripts\Disable-EdgePdfRecommendation.ps1`.
+
 ### Stop Adobe Acrobat's AcroTray tray helper (optional, next build)
 
 Stops Adobe Acrobat's `AcroTray.exe` ("Acrobat Assistant") and keeps it from coming back. It is on the **Privacy & Clutter** tab, opt-in and not part of Apply all, on Windows 10 and 11, and shown only when Adobe Acrobat or Acrobat Reader is installed.

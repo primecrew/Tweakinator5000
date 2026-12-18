@@ -211,6 +211,7 @@ pub mod ops {
             (Cat::AiHost, mk(0, &["WSAIFabricSvc start type is not Manual"])),
             (Cat::ChromeAI, mk(0, &["Chrome AI policies"])),
             (Cat::AcroTray, mk(0, &["AcroTray.exe launch block is not in place"])),
+            (Cat::EdgePdf, mk(0, &["ShowPDFDefaultRecommendationsEnabled"])),
         ]
     }
     pub fn apply(log: &mut Log, _cats: &[Cat], _o: Opts) {

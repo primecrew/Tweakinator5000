@@ -564,6 +564,8 @@ function Get-TweakManifest {
         @('Recall', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', 'AllowRecallEnablement', 'DWord', 0, 'Core', 22000),
         @('Recall', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', 'DisableAIDataAnalysis', 'DWord', 1, 'Core', 22000),
         @('Recall', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', 'DisableClickToDo', 'DWord', 1, 'Core', 22000),
+        # Stop Edge's default PDF viewer recommendation (opt-in; scripts\Disable-EdgePdfRecommendation.ps1).
+        @('EdgePdf', 'HKLM:\SOFTWARE\Policies\Microsoft\Edge', 'ShowPDFDefaultRecommendationsEnabled', 'DWord', 0, 'Core'),
         # Turn off AI in Google Chrome (opt-in; scripts\Disable-ChromeAI.ps1). The off value differs per policy: 1, 2 or 0.
         @('ChromeAI', 'HKLM:\SOFTWARE\Policies\Google\Chrome', 'AIModeSettings', 'DWord', 1, 'Core'),
         @('ChromeAI', 'HKLM:\SOFTWARE\Policies\Google\Chrome', 'GeminiSettings', 'DWord', 1, 'Core'),

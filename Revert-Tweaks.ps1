@@ -14,7 +14,7 @@
   .\Revert-Tweaks.ps1 -Updates      # re-enable Windows Update only (e.g. to install ESU patches)
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
-param([switch]$Updates, [switch]$Notifications, [switch]$BlockWin11, [switch]$Copilot, [switch]$Spotlight, [switch]$StartSearch, [switch]$Scoobe, [switch]$GodMode, [switch]$AccountNags, [switch]$LocalAccount, [switch]$AdvertisingId, [switch]$BlackTaskbar, [switch]$MenuDelay, [switch]$LastActiveClick, [switch]$AiHost, [switch]$ChromeAI, [switch]$AcroTray, [switch]$ReapplyTask)
+param([switch]$Updates, [switch]$Notifications, [switch]$BlockWin11, [switch]$Copilot, [switch]$Spotlight, [switch]$StartSearch, [switch]$Scoobe, [switch]$GodMode, [switch]$AccountNags, [switch]$LocalAccount, [switch]$AdvertisingId, [switch]$BlackTaskbar, [switch]$MenuDelay, [switch]$LastActiveClick, [switch]$AiHost, [switch]$ChromeAI, [switch]$AcroTray, [switch]$EdgePdf, [switch]$ReapplyTask)
 
 $here = Split-Path -Parent $PSCommandPath
 . (Join-Path $here 'scripts\TweakCommon.ps1')
@@ -32,7 +32,7 @@ if ($Copilot) { $cats += 'Copilot' }; if ($Spotlight) { $cats += 'Spotlight' }; 
 if ($AccountNags) { $cats += 'AccountNags' }; if ($LocalAccount) { $cats += 'LocalAccount' }
 if ($AdvertisingId) { $cats += 'AdvertisingId' }; if ($BlackTaskbar) { $cats += 'BlackTaskbar' }; if ($MenuDelay) { $cats += 'MenuDelay' }; if ($LastActiveClick) { $cats += 'LastActiveClick' }
 if ($AiHost) { $cats += 'AiHost' }
-if ($ChromeAI) { $cats += 'ChromeAI' }; if ($AcroTray) { $cats += 'AcroTray' }
+if ($ChromeAI) { $cats += 'ChromeAI' }; if ($AcroTray) { $cats += 'AcroTray' }; if ($EdgePdf) { $cats += 'EdgePdf' }
 $all = ($cats.Count -eq 0 -and -not $ReapplyTask)
 if ($all) { $cats = @(Get-TweakManifest | ForEach-Object { $_.Category } | Select-Object -Unique); $ReapplyTask = [switch]$true }
 if ($all) { $cats += 'AiHost' }   # service tweak, not in the registry manifest
@@ -140,6 +140,24 @@ if ($cats -contains 'ChromeAI') {
             } else { Write-TweakLog "$k : empty -> deleted" 'WHATIF' }
         }
     }
+}
+
+if ($cats -contains 'EdgePdf') {
+    Write-TweakLog '--- Stop Edge default PDF viewer recommendation: remove the Edge policy key if this kit created it and it is empty ---'
+    $edgeKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'
+    $edgeId = 'KEY|EdgePdf|HKLM'
+    $state = Get-TweakState
+    $created = $state.ContainsKey($edgeId) -and -not [bool]$state[$edgeId].KeyExisted
+    if ($created -and (Test-Path -LiteralPath $edgeKey)) {
+        $k = Get-Item -LiteralPath $edgeKey
+        if (@($k.GetValueNames()).Count -eq 0 -and @($k.GetSubKeyNames()).Count -eq 0) {
+            if ($PSCmdlet.ShouldProcess($edgeKey, 'Delete empty key')) {
+                try { Remove-Item -LiteralPath $edgeKey -ErrorAction Stop; Write-TweakLog "$edgeKey : empty -> deleted (created by this kit)" 'SET' }
+                catch { Write-TweakLog "$edgeKey : empty, but could not be removed ($($_.Exception.Message))" 'WARN' }
+            } else { Write-TweakLog "$edgeKey : empty -> deleted (created by this kit)" 'WHATIF' }
+        } else { Write-TweakLog "$edgeKey still has other values or subkeys; kept" 'INFO' }
+    }
+    if (-not $WhatIfPreference) { Remove-TweakStateEntry -Id $edgeId }
 }
 
 if ($cats -contains 'AcroTray') {

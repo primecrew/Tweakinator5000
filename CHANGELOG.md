@@ -2,7 +2,7 @@
 
 ## [2.3.0] - 2026-12-17
 
-Two new opt-in cards on the Privacy & Clutter tab, not part of Apply all.
+Three new opt-in cards on the Privacy & Clutter tab, not part of Apply all.
 
 ### Turn off AI in Google Chrome
 
@@ -19,9 +19,16 @@ Two new opt-in cards on the Privacy & Clutter tab, not part of Apply all.
 - `AcroTray.exe` itself is not renamed, deleted or modified, so Windows Installer repair is not triggered. Acrobat, its updater service and its tasks are not changed.
 - Verify checks that no Run entry or Startup shortcut starts `AcroTray.exe`, that the launch block is in place, and that `AcroTray.exe` is not running. Revert restores the saved Run entries and shortcuts and removes the launch block (or restores a Debugger value that was there before).
 
+### Stop Microsoft Edge recommending itself as the default PDF viewer
+
+- New card, right after **Remove Copilot** on the Privacy & Clutter tab, on Windows 10 and 11. Opt-in and not part of Apply all.
+- Writes `ShowPDFDefaultRecommendationsEnabled` = 0 (REG_DWORD) under `HKLM\SOFTWARE\Policies\Microsoft\Edge`, creating the key if it is missing. 0 turns the "Set Microsoft Edge as your default PDF viewer" recommendations off; a missing value or 1 leaves them on. Supported by Edge 93 and later; restart Edge to see it.
+- The original value (or its absence) is saved in `state.json`, and so is whether the Edge policy key existed before. Verify reads the value back and warns if the per-user value under `HKCU\Software\Policies\Microsoft\Edge` is 1. Revert restores the original or deletes the value if it was not set before, and removes the Edge policy key only if this card created it and it is empty afterwards.
+- The Help topic notes that Microsoft says this policy does not apply to an Edge profile signed in with a Microsoft account.
+
 ### Kit
 
-- New scripts `scripts\Disable-ChromeAI.ps1` and `scripts\Disable-AcroTray.ps1`, with originals saved in the shared `state.json`. `Apply-All-Tweaks.ps1` gains `-ChromeAI` and `-AcroTray` (not in the default set). `Verify-Tweaks.ps1` reports both, and `Revert-Tweaks.ps1` gains `-ChromeAI` and `-AcroTray`.
+- New scripts `scripts\Disable-ChromeAI.ps1`, `scripts\Disable-AcroTray.ps1` and `scripts\Disable-EdgePdfRecommendation.ps1`, with originals saved in the shared `state.json`. `Apply-All-Tweaks.ps1` gains `-ChromeAI`, `-AcroTray` and `-EdgePdf` (not in the default set). `Verify-Tweaks.ps1` reports all three, and `Revert-Tweaks.ps1` gains `-ChromeAI`, `-AcroTray` and `-EdgePdf`.
 
 ## 2.2.0 - 2026-12-16
 

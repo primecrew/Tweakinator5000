@@ -1487,6 +1487,7 @@ At line:1 char:1",
                     Cat::AiHost => "stop the WSAIFabricSvc service and set it to Manual (not Disabled); original start type saved; Recall, Click to Do and similar AI features may stop working".into(),
                     Cat::UnifiedMemory => "detection only: reports whether the unified-memory Settings handler is present; nothing is changed".into(),
                     Cat::ChromeAI => "18 Chrome policies under HKLM\\SOFTWARE\\Policies\\Google\\Chrome; Chrome then shows 'Managed by your organization'; the downloaded on-device AI model is deleted; websites using Chrome's built-in AI APIs get errors; visiting gemini.google.com is not blocked".into(),
+                    Cat::EdgePdf => "ShowPDFDefaultRecommendationsEnabled=0 under HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge; restart Edge to see it; Microsoft says this policy does not apply to an Edge profile signed in with a Microsoft account".into(),
                     Cat::AcroTray => "end AcroTray.exe, remove its Run and Startup-folder entries, and block every relaunch of AcroTray.exe (Image File Execution Options redirect to the do-nothing systray.exe); AcroTray.exe itself is not renamed or deleted, so Windows Installer repair is not triggered; Acrobat itself is not changed".into(),
                     _ => String::new(),
                 };
@@ -2314,6 +2315,12 @@ At line:1 char:1",
                                 ui.horizontal_wrapped(|ui| {
                                     ui.add_space(26.0);
                                     ui.add(egui::Label::new(RichText::new("Chrome will show 'Managed by your organization' while these policies are set (Revert removes it). The downloaded on-device AI model is deleted. Websites that use Chrome's built-in AI APIs will get errors. Visiting gemini.google.com on the web is not blocked.").small().color(k.warn)).wrap());
+                                });
+                            }
+                            if c == Cat::EdgePdf {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.add_space(26.0);
+                                    ui.add(egui::Label::new(RichText::new("Sets Edge's policy ShowPDFDefaultRecommendationsEnabled to 0. Restart Edge to see it. Microsoft says this policy does not apply to an Edge profile signed in with a Microsoft account.").small().color(k.muted)).wrap());
                                 });
                             }
                             if c == Cat::AcroTray {

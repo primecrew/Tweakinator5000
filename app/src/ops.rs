@@ -1626,6 +1626,50 @@ fn verify_chrome_ai(log: &mut Log, ctx: ViewCtx) {
     log.w(Lvl::Info, "[ChromeAI] Chrome lists these policies at chrome://policy (reload policies there, or restart Chrome).");
 }
 
+// ---------------- Stop Edge's default PDF viewer recommendation ----------------
+// ShowPDFDefaultRecommendationsEnabled=0 (REG_DWORD) under HKLM\SOFTWARE\Policies\Microsoft\Edge (catalog REG, Cat::EdgePdf).
+// The original value is saved by set_reg. Whether the Edge policy key existed before is saved too, so Revert removes
+// the key only if this card created it and it is empty afterwards. A per-user HKCU value of 1 is reported by Verify.
+
+const EDGE_POL_KEY: &str = crate::catalog::EDGE_POL;
+const EDGE_POL_CU_KEY: &str = r"HKCU:\Software\Policies\Microsoft\Edge";
+const EDGE_PDF_NAME: &str = "ShowPDFDefaultRecommendationsEnabled";
+const EDGE_KEY_STATE: &str = "KEY|EdgePdf|HKLM";
+
+fn apply_edge_pdf(log: &mut Log) {
+    let existed = sys::key_exists(EDGE_POL_KEY);
+    record_once(EDGE_KEY_STATE, obj(json!({"Category": "EdgePdf", "Kind": "KeyExisted", "Path": EDGE_POL_KEY, "KeyExisted": existed})));
+    apply_reg(log, Cat::EdgePdf);
+    if sys::reg_get(EDGE_POL_CU_KEY, EDGE_PDF_NAME) == Cur::D(1) {
+        log.w(Lvl::Warn, format!("{EDGE_POL_CU_KEY}\\{EDGE_PDF_NAME} = 1 (per-user policy turns the recommendations on). The machine policy normally wins, but check edge://policy after restarting Edge."));
+    }
+    log.w(Lvl::Info, "Restart Microsoft Edge to see the change (edge://policy lists the policy).");
+}
+
+fn revert_edge_pdf(log: &mut Log) {
+    for it in REG.iter().filter(|i| i.cat == Cat::EdgePdf) {
+        revert_reg_item(log, it);
+    }
+    let st = load_state();
+    let created = st.get(EDGE_KEY_STATE).map(|e| e["KeyExisted"].as_bool() == Some(false)).unwrap_or(false);
+    if created && key_is_empty(EDGE_POL_KEY) {
+        match sys::reg_delete_key(EDGE_POL_KEY) {
+            Ok(()) => log.w(Lvl::Set, format!("{EDGE_POL_KEY} : empty -> deleted (created by this card)")),
+            Err(e) => log.w(Lvl::Warn, format!("{EDGE_POL_KEY} : empty, but could not be removed ({e})")),
+        }
+    } else if created && sys::key_exists(EDGE_POL_KEY) {
+        log.w(Lvl::Info, format!("{EDGE_POL_KEY} still has other values or subkeys; kept"));
+    }
+    forget(EDGE_KEY_STATE);
+}
+
+fn verify_edge_pdf(log: &mut Log) {
+    if sys::reg_get(EDGE_POL_CU_KEY, EDGE_PDF_NAME) == Cur::D(1) {
+        log.w(Lvl::Warn, format!("[EdgePdf] {EDGE_POL_CU_KEY}\\{EDGE_PDF_NAME} = 1 (per-user policy turns the recommendations on). Check edge://policy after restarting Edge."));
+    }
+    log.w(Lvl::Info, "[EdgePdf] Edge lists this policy at edge://policy (restart Edge first). Microsoft says the policy does not apply to a profile signed in with a Microsoft account.");
+}
+
 // ---------------- Stop Adobe Acrobat's AcroTray (Acrobat Assistant) ----------------
 // 1. Ends running AcroTray.exe processes.
 // 2. Saves and removes every Run value (HKLM, WOW6432Node, HKCU) whose data starts AcroTray.exe, plus Startup-folder
@@ -2047,6 +2091,7 @@ pub fn apply(log: &mut Log, cats: &[Cat], o: Opts) {
             Cat::AiHost => apply_ai_host(log),
             Cat::ChromeAI => apply_chrome_ai(log),
             Cat::AcroTray => apply_acrotray(log),
+            Cat::EdgePdf => apply_edge_pdf(log),
             Cat::UnifiedMemory => unified_memory_report(log, ViewCtx { build: sys::os_build(), expert: true, home: sys::is_home_edition(), recall: sys::recall_present(), ai_host: sys::ai_host_present(), unified_memory: sys::unified_memory_present(), chrome: sys::chrome_installed(), acrobat: sys::acrobat_installed() || acro_recorded() }),
             Cat::MenuDelay => {
                 apply_reg(log, c);
@@ -2526,6 +2571,7 @@ pub fn verify(log: &mut Log, ctx: ViewCtx) {
     unified_memory_report(log, ctx);
     verify_chrome_ai(log, ctx);
     verify_acrotray(log, ctx);
+    verify_edge_pdf(log);
     let [p, f, w] = log.counts;
     log.w(Lvl::Info, format!("PASS {p}  FAIL {f}  WARN {w}"));
     log.done(format!("Verify: PASS {p} FAIL {f} WARN {w}"));
@@ -2864,7 +2910,7 @@ pub fn revert(log: &mut Log, cats: &[Cat]) {
         }
         forget("MODE|Updates");
     }
-    for it in REG.iter().filter(|i| cats.contains(&i.cat) && i.cat != Cat::ChromeAI) {
+    for it in REG.iter().filter(|i| cats.contains(&i.cat) && i.cat != Cat::ChromeAI && i.cat != Cat::EdgePdf) {
         revert_reg_item(log, it);
     }
     if cats.contains(&Cat::Copilot) {
@@ -2903,6 +2949,9 @@ pub fn revert(log: &mut Log, cats: &[Cat]) {
     }
     if cats.contains(&Cat::AcroTray) {
         revert_acrotray(log);
+    }
+    if cats.contains(&Cat::EdgePdf) {
+        revert_edge_pdf(log);
     }
     if cats.contains(&Cat::PinWin11) {
         // TargetReleaseVersionInfo is not in REG; revert the recorded value.
