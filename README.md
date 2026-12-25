@@ -1,6 +1,6 @@
 # Tweakinator 5000
 
-Tweakinator 5000 is a small Windows 10 and Windows 11 utility from **PrimeCrew Software**. It lets you apply a handful of conservative tweaks — nothing changes until you confirm, and you can **Verify** or **Revert** anytime.
+**Tweakinator 5000** is a free, open-source **Windows 10 and Windows 11 tweaking and debloating utility** (portable GUI + PowerShell kit) from **PrimeCrew Software**. Use it for conservative, reversible tweaks: disable automatic Windows Updates, block the Windows 11 upgrade (pinned to 22H2), remove Copilot and OneDrive, disable Recall and Click to Do, remove Bing web results from Start search, turn off Spotlight, lock-screen widgets and the advertising ID, restore the classic Windows 11 right-click menu, keep a local Windows account, stop the Windows 11 AI Components Host (`WSAIFabricSvc`) preloading AI models, save/restore desktop icon layouts, and clean temp files and browser caches. Nothing changes until you confirm, and you can **Verify** or **Revert** anytime.
 
 ![Tweakinator 5000, with the menu bar and circled question-mark tips](docs/screenshots/01-main-menu-bar.png)
 
