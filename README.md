@@ -27,7 +27,7 @@ The installer says plainly what it is about to do. A **new installation** shows 
 | New installation | Updating an existing installation |
 |---|---|
 | ![New installation page with an editable Install to path and Browse button](docs/screenshots/10-installer-new.png) | ![Updating existing installation banner with a read-only Installed in path](docs/screenshots/12-installer-update.png) |
-| ![Installation complete: the installed version and the chosen path](docs/screenshots/11-installer-new-finish.png) | ![Update complete: the updated version and the existing path](docs/screenshots/14-installer-update-finish.png) |
+| ![Installation complete: Installed v2.3.0 to the chosen path](docs/screenshots/11-installer-new-finish.png) | ![Update complete: Updated to v2.3.0 in the existing path](docs/screenshots/14-installer-update-finish.png) |
 
 **Portable details:** unzip and run `Tweakinator5000.exe` from any folder (for example `C:\Apps\Tweakinator5000\` or a USB stick). An in-app update of an older portable copy downloads the new exe name, renames `PrimeCrewTweakinator5000.exe` to `.old`, and starts `Tweakinator5000.exe`.
 
