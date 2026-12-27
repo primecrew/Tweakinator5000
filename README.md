@@ -1,17 +1,17 @@
 # Tweakinator 5000
 
-**Tweakinator 5000** is a free, open-source **Windows 10 and Windows 11 tweaking and debloating utility** (portable GUI + PowerShell kit) from **PrimeCrew Software**. Use it for conservative, reversible tweaks: disable automatic Windows Updates, block the Windows 11 upgrade (pinned to 22H2), remove Copilot and OneDrive, disable Recall and Click to Do, remove Bing web results from Start search, turn off Spotlight, lock-screen widgets and the advertising ID, restore the classic Windows 11 right-click menu, keep a local Windows account, stop the Windows 11 AI Components Host (`WSAIFabricSvc`) preloading AI models, save/restore desktop icon layouts, and clean temp files and browser caches. Nothing changes until you confirm, and you can **Verify** or **Revert** anytime.
+**Tweakinator 5000** is a free, open-source **Windows 10 and Windows 11 tweaking and debloating utility** (portable GUI + PowerShell kit) from **PrimeCrew Software**. Use it for conservative, reversible tweaks: disable automatic Windows Updates, block the Windows 11 upgrade (pinned to 22H2), remove Copilot and OneDrive, disable Recall and Click to Do, remove Bing web results from Start search, turn off Spotlight, lock-screen widgets and the advertising ID, restore the classic Windows 11 right-click menu, keep a local Windows account, stop the Windows 11 AI Components Host (`WSAIFabricSvc`) preloading AI models, turn off AI in Google Chrome, stop Microsoft Edge recommending itself as the default PDF viewer, stop Adobe Acrobat's AcroTray tray helper, save/restore desktop icon layouts, and clean temp files and browser caches. Nothing changes until you confirm, and you can **Verify** or **Revert** anytime.
 
 ![Tweakinator 5000, with the menu bar and circled question-mark tips](docs/screenshots/01-main-menu-bar.png)
 
 ## Download
 
-Get the latest files from the **[Releases page](https://github.com/primecrew/Tweakinator5000/releases/latest)** (no GitHub account needed). The current release is **v2.2.0**.
+Get the latest files from the **[Releases page](https://github.com/primecrew/Tweakinator5000/releases/latest)** (no GitHub account needed). The current release is **v2.3.0**.
 
-- **Installer version (recommended)** — [Tweakinator5000-v2.2.0-setup.exe](https://github.com/primecrew/Tweakinator5000/releases/download/v2.2.0/Tweakinator5000-v2.2.0-setup.exe)  
+- **Installer version (recommended)** — [Tweakinator5000-v2.3.0-setup.exe](https://github.com/primecrew/Tweakinator5000/releases/download/v2.3.0/Tweakinator5000-v2.3.0-setup.exe)  
   A normal setup. It adds a Start menu entry under PrimeCrew Software and appears in Add/Remove Programs.
 
-- **Portable version (no install) — [Tweakinator5000-v2.2.0-win64.zip](https://github.com/primecrew/Tweakinator5000/releases/download/v2.2.0/Tweakinator5000-v2.2.0-win64.zip)**  
+- **Portable version (no install) — [Tweakinator5000-v2.3.0-win64.zip](https://github.com/primecrew/Tweakinator5000/releases/download/v2.3.0/Tweakinator5000-v2.3.0-win64.zip)**  
   Unzip anywhere, run `Tweakinator5000.exe`. Nothing gets installed, and you can run it from a USB stick.
 
 Each release also includes a `SHA256SUMS.txt` of the setup and the zip, which the in-app updater checks before installing an update.
@@ -27,7 +27,7 @@ The installer says plainly what it is about to do. A **new installation** shows 
 | New installation | Updating an existing installation |
 |---|---|
 | ![New installation page with an editable Install to path and Browse button](docs/screenshots/10-installer-new.png) | ![Updating existing installation banner with a read-only Installed in path](docs/screenshots/12-installer-update.png) |
-| ![Installation complete: Installed v2.2.0 to the chosen path](docs/screenshots/11-installer-new-finish.png) | ![Update complete: Updated to v2.2.0 in the existing path](docs/screenshots/14-installer-update-finish.png) |
+| ![Installation complete: the installed version and the chosen path](docs/screenshots/11-installer-new-finish.png) | ![Update complete: the updated version and the existing path](docs/screenshots/14-installer-update-finish.png) |
 
 **Portable details:** unzip and run `Tweakinator5000.exe` from any folder (for example `C:\Apps\Tweakinator5000\` or a USB stick). An in-app update of an older portable copy downloads the new exe name, renames `PrimeCrewTweakinator5000.exe` to `.old`, and starts `Tweakinator5000.exe`.
 
@@ -188,19 +188,19 @@ Apply selected shows exactly what each of the two cards will do before anything 
 
 ![Help topic: Memory for graphics and AI acceleration (detect only)](docs/screenshots/44-help-unified-memory.png)
 
-### Turn off AI in Google Chrome (optional, next build)
+### Turn off AI in Google Chrome (optional)
 
 Turns off Google Chrome's built-in AI features with Chrome's own policies under `HKLM\SOFTWARE\Policies\Google\Chrome`: 18 REG_DWORD values. The off value is 1 for `AIModeSettings`, `GeminiSettings`, `GeminiActOnWebSettings`, `GeminiSparkSettings`, `GeminiChromeFileUploadSettings`, `SearchContentSharingSettings`, `SmartTabSharingSettings`, `ThirdPartyAiChatSettings`, `ChromeSuggestionsSettings` and `GenAILocalFoundationalModelSettings`; 2 for `HelpMeWriteSettings`, `CreateThemesSettings`, `DevToolsGenAiSettings`, `AutofillGenAiSettings`, `AutomatedPasswordChangeSettings`, `VoiceTypingSettings` and `TryOnYouSettings`; and 0 for `BuiltInAIAPIsEnabled`. It is on the **Privacy & Clutter** tab, opt-in and not part of Apply all, on Windows 10 and 11, and shown only when Google Chrome is installed. Originals are saved first. Verify reads all 18 back; `chrome://policy` in Chrome lists them. Revert restores the originals, deletes only the values this card added, and removes the Chrome policy key only if it is then empty.
 
 Chrome shows **Managed by your organization** while these policies are set (Revert removes it). The downloaded on-device AI model is deleted. Websites that use Chrome's built-in AI APIs get errors. Visiting gemini.google.com on the web is not blocked.
 
-### Stop Edge's default PDF viewer recommendation (optional, next build)
+### Stop Edge's default PDF viewer recommendation (optional)
 
 Stops Microsoft Edge from recommending itself as the default PDF viewer. It is on the **Privacy & Clutter** tab, right after **Remove Copilot**, opt-in and not part of Apply all, on Windows 10 and 11.
 
 Apply writes `ShowPDFDefaultRecommendationsEnabled` = 0 (REG_DWORD) under `HKLM\SOFTWARE\Policies\Microsoft\Edge`, creating the key if it is missing, after saving the original value or its absence. 0 means no recommendations; a missing value or 1 means they are shown. Supported by Edge 93 and later; restart Edge to see it. Verify reads the value back and warns if the per-user value under `HKCU\Software\Policies\Microsoft\Edge` is 1. Revert restores the original or deletes the value if it was not set before, and removes the Edge policy key only if this card created it and it is empty afterwards. Microsoft says this policy does not apply to an Edge profile signed in with a Microsoft account. The kit script is `scripts\Disable-EdgePdfRecommendation.ps1`.
 
-### Stop Adobe Acrobat's AcroTray tray helper (optional, next build)
+### Stop Adobe Acrobat's AcroTray tray helper (optional)
 
 Stops Adobe Acrobat's `AcroTray.exe` ("Acrobat Assistant") and keeps it from coming back. It is on the **Privacy & Clutter** tab, opt-in and not part of Apply all, on Windows 10 and 11, and shown only when Adobe Acrobat or Acrobat Reader is installed.
 
@@ -320,7 +320,7 @@ The Help window is resizable, with a topic list on the left and readable text on
 
 Circled question marks (a “?” inside a circle, not a “(?)” label) sit next to settings, actions and wizard steps. Hover for a short explanation; click to open that Help topic. They are shown in Beginner mode and, more quietly, in Expert mode.
 
-The About popup (**Help > About Tweakinator 5000…**) shows the app icon, the name, the version (2.2.0 in this release), “Published by PrimeCrew Software”, a clickable link to the GitHub project ([github.com/primecrew/Tweakinator5000](https://github.com/primecrew/Tweakinator5000)), a one-line description of this Windows 10 and Windows 11 toolkit, and “Free software licensed under the GNU General Public License v3 or later (GPL-3.0-or-later). Use at your own risk — read Help > Known limits.” See [License](#license). About is not listed under Options.
+The About popup (**Help > About Tweakinator 5000…**) shows the app icon, the name, the version (2.3.0 in this release), “Published by PrimeCrew Software”, a clickable link to the GitHub project ([github.com/primecrew/Tweakinator5000](https://github.com/primecrew/Tweakinator5000)), a one-line description of this Windows 10 and Windows 11 toolkit, and “Free software licensed under the GNU General Public License v3 or later (GPL-3.0-or-later). Use at your own risk — read Help > Known limits.” See [License](#license). About is not listed under Options.
 
 ![About Tweakinator 5000: version number, PrimeCrew Software, GitHub link, GPL-3.0-or-later](docs/screenshots/04-about-popup.png)
 
@@ -470,8 +470,8 @@ Output: `app/target/x86_64-pc-windows-gnullvm/release/Tweakinator5000.exe`.
 Release artifacts:
 
 ```
-Tweakinator5000-v2.2.0-setup.exe
-Tweakinator5000-v2.2.0-win64.zip
+Tweakinator5000-v2.3.0-setup.exe
+Tweakinator5000-v2.3.0-win64.zip
 SHA256SUMS.txt
   Tweakinator5000/Tweakinator5000.exe
   Tweakinator5000/README.md

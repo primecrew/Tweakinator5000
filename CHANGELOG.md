@@ -1,6 +1,6 @@
 # Changelog
 
-## [2.3.0] - 2026-12-17
+## [2.3.0] - 2026-12-27
 
 Three new opt-in cards on the Privacy & Clutter tab, not part of Apply all.
 

@@ -1,6 +1,6 @@
 # PowerShell fallback kit
 
-Part of **Tweakinator 5000 v2.2.0**, published by **PrimeCrew Software**.
+Part of **Tweakinator 5000 v2.3.0**, published by **PrimeCrew Software**.
 
 The same tweaks the Tweakinator 5000 app applies are also available as PowerShell scripts in this folder, with `Apply-All-Tweaks.ps1`, `Verify-Tweaks.ps1` and `Revert-Tweaks.ps1` in the repository root (and at the root of a portable zip or an install). The app can **Export PS kit** or **Copy PowerShell (selected)**.
 
